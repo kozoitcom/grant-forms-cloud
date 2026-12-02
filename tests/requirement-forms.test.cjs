@@ -75,12 +75,12 @@ test('removed fields retain identity but cannot be enabled or staged',()=>{const
 
 
 test('resubmission updates one response and folder, retains attachments, rejects stale writes and retries safely',()=>{
- const {ctx,props,files}=harness();let invite={grant:'schema:'+id,company:'会社',email:'qa@example.test'},folders=0,next=0;const ledger=[];
+ const {ctx,props,files}=harness();let invite={grant:'schema:'+id,company:'会社',email:'qa@example.test',submissionFolderId:'per-company-destination'},folders=0,next=0;const ledger=[];
  const iter=items=>{let i=0;return {hasNext:()=>i<items.length,next:()=>items[i++]}};
  const folder={getId:()=> 'submission',getUrl:()=> 'https://drive.google.com/drive/folders/submission',isTrashed:()=>false,
  createFile(name,text){if(typeof name==='object'){text=name.bytes;name=name.name;}const file={id:'submission-file-'+(++next),name,text,trashed:false,getId(){return this.id},getName(){return this.name},getSize(){return this.text.length},isTrashed(){return this.trashed},setTrashed(v){this.trashed=v},setName(v){this.name=v},setContent(v){this.text=v},getBlob(){return {getDataAsString:()=>this.text}}};files.set(file.id,file);return file;},
  getFilesByName:name=>iter([...files.values()].filter(f=>!f.trashed&&f.name===name))};
- ctx.DriveApp.getFolderById=key=>key==='submission'?folder:{createFolder(){folders++;return folder}};props.GRANT_SUBMISSION_FOLDER_ID='destination';
+ ctx.DriveApp.getFolderById=key=>{if(key!=='submission')assert.equal(key,'per-company-destination');return key==='submission'?folder:{createFolder(){folders++;return folder}}};props.GRANT_SUBMISSION_FOLDER_ID='destination';
  ctx.readGrantInvitation_=()=>({...invite});ctx.writeGrantInvitation_=(_,v)=>{invite=v};ctx.accumulateSubmittedCompany_=(_,r)=>ledger.push(r);
  const snapshot={revision:1,title:'助成金',fields:[field(),field({id:'doc',label:'書類',type:'file'}),field({id:'keep',label:'別紙',type:'file'})]};ctx.resolveRequirementSnapshot_=()=>snapshot;
  const blob=()=>({bytes:[37,80,68,70,45],name:'source.pdf',getName(){return this.name},getBytes(){return this.bytes},setName(v){this.name=v;return this},copyBlob(){return blob()}});
@@ -127,4 +127,18 @@ test('reviewed FY2026 workation corporate profile returns exactly ten applicatio
 test('inline preview authorizes administrators, preserves stage and never renders an invitation',()=>{
  const {ctx,setAdmin}=harness();let params;ctx.requirementPage_=input=>{params=input;return {getContent:()=>'<html>rendered preview</html>'}};
  const result=ctx.getRequirementInlinePreview({grant:'schema:'+id,stage:'results'});assert.equal(result.html,'<html>rendered preview</html>');assert.equal(params.stage,'results');assert.equal(params.preview,'1');assert(!params.invite);assert.throws(()=>ctx.getRequirementInlinePreview({grant:'schema:'+id,stage:'invalid'}));setAdmin(false);assert.throws(()=>ctx.getRequirementInlinePreview({grant:'schema:'+id,stage:'results'}),/admin/);
+});
+
+test('delivery settings reuse the same URL and preserve manual drafts while isolating stages',()=>{
+ const {ctx,props,files,setAdmin}=harness(),crypto=require('node:crypto');
+ const d=ctx.saveRequirementForm({title:'助成金',year:'R8',fields:[field(),field({id:'report',label:'実績',stages:['results']})],batchIds:[]});
+ ctx.Utilities.getUuid=()=>crypto.randomUUID();ctx.Utilities.DigestAlgorithm={SHA_256:'sha256'};ctx.Utilities.computeDigest=(_alg,text)=>crypto.createHash('sha256').update(text).digest();ctx.Utilities.base64EncodeWebSafe=bytes=>Buffer.from(bytes).toString('base64url');
+ const getFolder=ctx.DriveApp.getFolderById;ctx.DriveApp.getFolderById=id=>id==='destination'?{isTrashed:()=>false,createFile:()=>({setTrashed(){}})}:getFolder(id);
+ ctx.grantInvitationKey_=token=>'INVITE_'+token;ctx.writeGrantInvitation_=(token,invite)=>props['INVITE_'+token]=JSON.stringify(invite);ctx.readGrantInvitation_=token=>JSON.parse(props['INVITE_'+token]);ctx.grantInvitationMessage_=(token,invite)=>({url:'https://script.google.com/macros/s/test/exec?grant='+invite.grant+'&invite='+token});ctx.readApplicantInvitationPrefill_=invite=>({...invite.prefill});ctx.getSubmissionStorageSettings=()=>({url:''});
+ const input={id:d.id,revision:d.revision,stage:'application',company:'会社A',email:'first@example.test',folderUrl:'https://drive.google.com/drive/folders/destination'};
+ const first=ctx.saveGuidelineDelivery(input);ctx.saveRequirementAnswerDraft({token:first.token,revision:1,answers:{company:'途中の会社名'}});const before=ctx.readGrantInvitation_(first.token),draftId=before.answerDraftId;
+ const second=ctx.saveGuidelineDelivery({...input,email:'new@example.test'});const after=ctx.readGrantInvitation_(second.token);assert.equal(first.url,second.url);assert.equal(after.submissionFolderId,'destination');assert.equal(after.answerDraftId,draftId);assert.equal(ctx.requirementApplicantValues_(after).company,'途中の会社名');assert.equal(ctx.requirementApplicantValues_(after).email,'new@example.test');assert.equal(JSON.parse(files.get(after.requirementSnapshotId).text).fields.length,1);
+ assert.equal(ctx.getGuidelineDelivery({id:d.id,stage:'application'}).url,first.url);const report=ctx.saveGuidelineDelivery({...input,stage:'results'});assert.notEqual(report.url,first.url);assert.equal(ctx.readGrantInvitation_(report.token).deliveryStage,'results');
+ const adopted=ctx.saveGuidelineDelivery({...input,existingUrl:first.url});assert.equal(adopted.url,first.url);assert.throws(()=>ctx.saveGuidelineDelivery({...input,company:'別会社',existingUrl:first.url}),/一致/);assert.throws(()=>ctx.saveGuidelineDelivery({...input,folderUrl:'https://example.com/folder'}),/フォルダ/);
+ setAdmin(false);assert.throws(()=>ctx.saveGuidelineDelivery(input),/admin/);assert.throws(()=>ctx.getGuidelineDelivery({id:d.id,stage:'application'}),/admin/);
 });

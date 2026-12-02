@@ -116,7 +116,7 @@ function saveRequirementAnswerDraft(input){
   }finally{lock.releaseLock();}
 }
 function submittedRequirementRecord_(invite){if(!invite.receipt)return null;const id=PropertiesService.getScriptProperties().getProperty('REQUIREMENT_RESPONSE_'+invite.receipt);return id?JSON.parse(DriveApp.getFileById(id).getBlob().getDataAsString('UTF-8')):null;}
-function requirementApplicantValues_(invite){const values=readApplicantInvitationPrefill_(invite),submitted=submittedRequirementRecord_(invite);if(submitted)Object.assign(values,submitted.values);if(invite.answerDraftId){const draft=JSON.parse(DriveApp.getFileById(invite.answerDraftId).getBlob().getDataAsString('UTF-8'));if(!submitted||String(draft.updatedAt||'')>String(submitted.updatedAt||submitted.submittedAt||''))Object.assign(values,draft.answers);}return values;}
+function requirementApplicantValues_(invite){const values=readApplicantInvitationPrefill_(invite),submitted=submittedRequirementRecord_(invite);if(submitted)Object.assign(values,submitted.values);if(invite.answerDraftId){const draft=JSON.parse(DriveApp.getFileById(invite.answerDraftId).getBlob().getDataAsString('UTF-8'));if(!submitted||String(draft.updatedAt||'')>String(submitted.updatedAt||submitted.submittedAt||''))Object.assign(values,draft.answers);}if(invite.email)values.email=invite.email;return values;}
 function submitRequirementApplication(form){
  if(!form||form.website)throw new Error('送信できません。');const token=String(form.inviteToken||''),invite=readGrantInvitation_(token);if(!invite.grant.startsWith('schema:'))throw new Error('受付リンクが無効です。');
  const snapshot=resolveRequirementSnapshot_(invite);if(Number(form.revision)!==snapshot.revision)throw new Error('項目が更新されています。画面を再読み込みしてください。');
@@ -130,7 +130,7 @@ function submitRequirementApplication(form){
   if(latest.receipt&&(form.submissionVersion===undefined||form.submissionRequestId&&latest.lastSubmissionRequestId===form.submissionRequestId))return {receipt:latest.receipt,submissionVersion:old?.submissionVersion||1,savedFiles:Object.keys(old?.documents||{})};
   if(resolveRequirementSnapshot_(latest).revision!==snapshot.revision)throw new Error('項目が更新されました。再読み込みしてください。');
   if(Number(form.submissionVersion||0)!==Number(old?.submissionVersion||0))throw new Error('別の画面で更新されています。入力内容を控えてから再読み込みしてください。');
-  const p=PropertiesService.getScriptProperties(),dest=p.getProperty('GRANT_SUBMISSION_FOLDER_ID'),receipt=latest.receipt||Utilities.getUuid(),now=new Date().toISOString();
+  const p=PropertiesService.getScriptProperties(),dest=latest.submissionFolderId||p.getProperty('GRANT_SUBMISSION_FOLDER_ID'),receipt=latest.receipt||Utilities.getUuid(),now=new Date().toISOString();
   let folder=old?existingSubmissionFolder_(old.folderId,old.folderUrl):null;
   const previous=old?existingSubmissionDocuments_(folder,old.documents||{},old.definition?.fields||snapshot.fields):{},uploads=[],documents={...previous};let total=0;
   for(const f of snapshot.fields){if(!f.enabled||!['file','file_word','file_excel'].includes(f.type)||(f.condition&&String(raw[f.condition.field]??'')!==f.condition.equals))continue;const blob=form['upload_'+f.id],saved=previous[f.id];if(!blob||!blob.getName?.()){if(f.required&&!saved)throw new Error(f.label+'を添付してください。');if(saved)total+=Number(saved.size||0);continue;}const bytes=blob.getBytes(),ext=requirementUploadExtension_(f,blob,bytes);total+=bytes.length;if(total>20*1024*1024)throw new Error('添付は合計20 MB以内にしてください。');uploads.push({key:f.id,name:f.label.replace(/[\\/]/g,'_')+'.'+ext,blob,size:bytes.length,previous:saved});}
@@ -353,4 +353,37 @@ function workationCorporateGuidelineFields_(text){
 function getRequirementInlinePreview(input){
  requireGrantAdmin_();const grant=String(input?.grant||''),stage=String(input?.stage||'application');if(!/^schema:[a-f0-9-]{36}$/.test(grant)||!['application','results'].includes(stage))throw Error('保存した項目と区分を選択してください。');
  const html=requirementPage_({grant,stage,preview:'1'}).getContent();return {html,stage};
+}
+
+/** Explicit per-company delivery settings. Preserve bearer URLs and draft pointers on updates. */
+function guidelineDeliveryKey_(id,stage,company){
+ return 'GUIDELINE_DELIVERY_'+Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,JSON.stringify([id,stage,company.normalize('NFKC').toLowerCase()])));
+}
+function guidelineDeliveryResult_(token,invite){
+ const message=grantInvitationMessage_(token,invite);return {token,url:message.url,company:invite.company,email:invite.email,folderUrl:invite.submissionFolderId?'https://drive.google.com/drive/folders/'+invite.submissionFolderId:'',stage:invite.deliveryStage||'application'};
+}
+function getGuidelineDelivery(input){
+ requireGrantAdmin_();requirementRead_(input?.id);if(!['application','results'].includes(input.stage))throw Error('区分を選択してください。');
+ const p=PropertiesService.getScriptProperties(),raw=p.getProperty('GUIDELINE_DELIVERY_LAST_'+input.id+'_'+input.stage);if(!raw)return {company:'',email:'',folderUrl:getSubmissionStorageSettings().url,url:''};
+ const config=JSON.parse(raw),inviteRaw=p.getProperty(grantInvitationKey_(config.token));if(!inviteRaw)return {company:'',email:'',folderUrl:'',url:''};const invite=JSON.parse(inviteRaw);if(invite.deletedAt)return {company:'',email:'',folderUrl:'',url:''};return guidelineDeliveryResult_(config.token,invite);
+}
+function saveGuidelineDelivery(input){
+ requireGrantAdmin_();const id=String(input?.id||''),stage=String(input?.stage||''),company=String(input?.company||'').trim(),email=String(input?.email||'').trim(),url=String(input?.folderUrl||'').trim();
+ if(!['application','results'].includes(stage)||!company||company.length>120||/[\r\n]/.test(company)||email.length>180||!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email))throw Error('会社名と申請者のメールアドレスを確認してください。');
+ const match=url.match(/^https:\/\/drive\.google\.com\/drive\/(?:u\/\d+\/)?folders\/([A-Za-z0-9_-]+)(?:[?/#].*)?$/);if(!match)throw Error('提出データの保存先フォルダURLを入力してください。');const folder=DriveApp.getFolderById(match[1]);if(folder.isTrashed())throw Error('保存先フォルダが削除されています。');const probe=folder.createFile('提出データ保存先の確認.txt','書き込み確認',MimeType.PLAIN_TEXT);probe.setTrashed(true);
+ const lock=LockService.getScriptLock();lock.waitLock(20000);try{
+ const definition=requirementRead_(id);if(definition.revision!==Number(input.revision))throw Error('項目が更新されています。保存してから再実行してください。');
+ const fields=definition.fields.filter(f=>(f.stages||['application']).includes(stage));if(!fields.some(f=>f.enabled&&!f.removed))throw Error('選択した区分に使用する項目がありません。');
+ const p=PropertiesService.getScriptProperties(),key=guidelineDeliveryKey_(id,stage,company),previous=p.getProperty(key);let token=previous?JSON.parse(previous).token:'';
+ if(input.existingUrl){const oldUrl=String(input.existingUrl).trim(),m=oldUrl.match(/[?&]invite=([a-f0-9]{64})(?:&|$)/);if(!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec\?/.test(oldUrl)||!m)throw Error('既存の会社別入力リンクを貼り付けてください。プレビューURLは使用できません。');token=m[1];}
+ let invite=token?JSON.parse(p.getProperty(grantInvitationKey_(token))||'null'):null;
+ if(token&&(!invite||invite.deletedAt||invite.grant!=='schema:'+id||invite.company.normalize('NFKC')!==company.normalize('NFKC')||(invite.deliveryStage&&invite.deliveryStage!==stage)))throw Error('既存リンクの会社・助成金・区分が一致しません。');
+ if(!token)token=(Utilities.getUuid()+Utilities.getUuid()).replace(/-/g,'');
+ const snapshot={revision:definition.revision,title:definition.title+(stage==='results'?'（実績報告）':''),year:definition.year,fields};
+ const file=invite?.requirementSnapshotId?DriveApp.getFileById(invite.requirementSnapshotId):requirementStore_(true).createFile('delivery-'+Utilities.getUuid()+'.json',JSON.stringify(snapshot),MimeType.PLAIN_TEXT);if(invite?.requirementSnapshotId)file.setContent(JSON.stringify(snapshot));
+ const now=Date.now();if(invite&&invite.email!==email){delete invite.sentAt;delete invite.sending;}
+ invite={...(invite||{}),company,email,grant:'schema:'+id,createdAt:invite?.createdAt||now,expiresAt:now+30*86400000,requirementSnapshotId:file.getId(),requirementRevision:definition.revision,submissionFolderId:match[1],deliveryStage:stage};
+ if(!invite.prefillFileId)invite.prefill={...(invite.prefill||{}),company,email};
+ writeGrantInvitation_(token,invite);const config=JSON.stringify({token});p.setProperty(key,config);p.setProperty('GUIDELINE_DELIVERY_LAST_'+id+'_'+stage,config);return guidelineDeliveryResult_(token,invite);
+ }finally{lock.releaseLock();}
 }
