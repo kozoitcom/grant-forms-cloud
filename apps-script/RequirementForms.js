@@ -302,6 +302,7 @@ function guidelineDriveText_(fileId){
 }
 function guidelineFieldsFromText_(raw){
  const text=String(raw||'').normalize('NFKC');if(text.length>2000000)throw Error('募集要項の本文は200万文字以内にしてください。');if(text.replace(/\s/g,'').length<30)throw Error('十分な文字を読み取れませんでした。募集要項の本文を貼り付けてください。');
+ const compact=text.replace(/\s/g,'');if(/(?:令和8年度|R8)/i.test(compact)&&compact.includes('ワーケーション勤務導入奨励金')&&compact.includes('支給申請提出書類一覧表'))return workationCorporateGuidelineFields_(text);
  const lines=text.split(/\r?\n/).map(s=>s.trim()).filter(Boolean),fields=[],seen=new Set();
  const contexts=[];let phase='application';
  for(const line of lines){if(line.length<90&&/実績報告|完了報告|事業完了後/.test(line)&&!/申請.*実績|実績.*申請/.test(line))phase='results';else if(line.length<90&&/申請手続|申請時|交付申請|支給申請|申請に必要/.test(line)&&!/実績|完了/.test(line))phase='application';contexts.push(phase);}
@@ -316,4 +317,34 @@ function guidelineFieldsFromText_(raw){
  const docs=[['applicationForm','申請書',/申請書|支給申請書|交付申請書/],['pledge','誓約書',/誓約書/],['consent','同意書',/同意書/],['businessPlan','事業計画書',/事業計画書|取組計画書/],['resultsReport','実績報告書',/実績報告書|完了報告書/],['implementationEvidence','取組の実施を確認できる書類',/実施.{0,8}(確認|証明).{0,8}(書類|資料)|実施状況.{0,5}(写真|資料)/],['registry','登記事項証明書',/登記事項証明書|履歴事項全部証明書/],['taxCertificate','納税証明書',/納税証明書/],['companyGuide','会社案内・会社概要',/会社案内|会社概要/],['organizationChart','組織図',/組織図/],['genderList','男女別一覧',/男女別一覧/],['officeList','事業所一覧',/事業所一覧/],['workRules','就業規則',/就業規則/],['wageLedger','賃金台帳',/賃金台帳/],['employmentInsurance','雇用保険関係書類',/雇用保険.{0,12}(通知書|証明書|確認書)/]];
  for(const [id,label,re]of docs)add('document_'+id,label,'file',re);
  return {fields:requirementFields_(fields),warnings:['有料AI APIは使用していません。語句の照合による候補一覧です。','必須・任意、提出免除、複雑な条件や様式内部の項目は自動確定しません。募集要項と照合してください。',...(fields.length?[]:['対応する項目名を見つけられませんでした。抽出0件です。原文を確認してください。'])]};
+}
+
+/** FY2026 workation postal guidelines: reviewed corporate scope selected by the administrator. */
+function workationCorporateGuidelineFields_(text){
+ const definitions=[
+ ['document_applicationForm','支給申請書〔様式第1号〕',true,'提出日（発送日）を記入し、代表者本人が署名してください。'],
+ ['document_officeList','事業所一覧〔様式第1号別紙〕',true,'申請書と同じ提出日を記入。本社・各事業所の名称、所在地、常時雇用する労働者数を記載してください。'],
+ ['document_pledge','誓約書〔様式第2号〕',true,'申請書と同じ提出日を記入し、代表者本人が署名してください。'],
+ ['document_employmentInsurance','雇用保険被保険者資格取得等確認通知書〔事業主通知用〕',true,'原則、対象労働者2人分。複数人の資料は1つのPDFにまとめてください。雇用保険被保険者が2人いない場合は、通知書1人分と労働契約書または労働条件通知書1人分を提出します。'],
+ ['document_employmentContract','労働契約書または労働条件通知書',false,'該当時のみ。雇用保険被保険者が2人いない場合の補完、都外本社で雇用保険を一括処理している場合の都内勤務確認など。'],
+ ['document_workRules','就業規則〔本則〕',false,'常時雇用10人以上は、運用中かつ労働基準監督署の届出印があるものを提出。10人未満は策定している場合に提出します。'],
+ ['document_teleworkRules','テレワークに関する規定',false,'就業規則とは別に定めている場合に提出。申請時点でワーケーション勤務を可能とする規定が整備済みの場合は対象外です。'],
+ ['document_companyGuide','会社案内または会社概要',true,'法人の名称・所在地（支店等を含む）・代表者の役職と氏名等が分かる資料。ウェブサイトの写しや必要事項を網羅した自社作成文書も可。'],
+ ['document_registry','履歴事項全部証明書',true,'申請日時点で発行から3か月以内のもの。'],
+ ['document_taxCertificate','法人都民税・法人事業税の納税証明書',true,'申請日時点で納期が到来している直近の決算期分。非課税・初回納期限前などは募集要項17〜18頁の代替書類を確認してください。']
+ ];
+ const fields=definitions.map(([id,label,required,help])=>({id,label,type:'file',required,enabled:true,options:[],stages:['application'],help,source:'令和8年度ワーケーション勤務導入奨励金 募集要項15〜18頁／管理者指定の法人向け10書類',target:label,condition:null}));
+ if(text.replace(/\s/g,'').includes('実績報告提出書類一覧表')){
+ const report=[
+ ['document_resultsReport','実績報告書〔様式第7号〕',true,'提出日を記入し、代表者本人が署名してください。'],
+ ['document_resultsOfficeList','事業所一覧〔様式第7号別紙〕',true,'実績報告書と同じ提出日を記入。申請時の様式第1号別紙とは別の書類です。'],
+ ['document_resultsTeleworkRules','ワーケーション勤務を可能とする規定',true,'募集要項の要件を満たし、労働基準監督署へ届け出た規定。常時雇用10人未満の企業も届出が必要です。'],
+ ['document_rulesComparison','テレワークに関する規定の新旧対照表',false,'申請時点でテレワークに関する規定を策定済みだった場合に提出。'],
+ ['document_workationRequest','ワーケーション勤務を申請したことが確認できる資料',true,'整備した規定の申請・承認手続きに基づく資料。'],
+ ['document_attendanceEvidence','ワーケーション勤務状況確認資料',true,'タイムカード・勤怠管理表など。対象者・休暇と連続した勤務などの要件を確認できる資料。'],
+ ['document_teleworkDeclaration','「テレワーク東京ルール」実践企業宣言書',true,'「テレワーク推進リーダー設置」の表示がある宣言書。']
+ ];
+ for(const [id,label,required,help]of report)fields.push({id,label,type:'file',required,enabled:true,options:[],stages:['results'],help,source:'同募集要項19〜20頁',target:label,condition:null});
+ }
+ return {fields:requirementFields_(fields),warnings:['申請項目は、管理者指定の法人向け10書類に限定しています。個人事業主用・委任状・所在地確認資料は除外済みです。','「該当時」の書類は、会社の状況に合わせて必須設定を確認してください。','有料AI APIは使用していません。奨励額確定後の請求書・振込先口座は、この申請書類一覧に含めません。']};
 }

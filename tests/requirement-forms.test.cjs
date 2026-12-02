@@ -115,3 +115,10 @@ test('free guideline rules classify application, results and shared documents fr
  const {ctx}=harness();const r=ctx.guidelineFieldsFromText_('申請に必要な書類\n企業名を記入します。\n申請書と誓約書を提出してください。\n実績報告に必要な書類\n企業名を記入します。\n実績報告書と誓約書を提出してください。\n実施状況を確認できる資料を提出してください。');
  assert.deepEqual(Array.from(r.fields.find(f=>f.id==='company').stages),['application','results']);assert.deepEqual(Array.from(r.fields.find(f=>f.id==='document_applicationForm').stages),['application']);assert.deepEqual(Array.from(r.fields.find(f=>f.id==='document_resultsReport').stages),['results']);assert(r.fields.find(f=>f.id==='document_pledge').stages.includes('results'));
 });
+
+test('reviewed FY2026 workation corporate profile returns exactly ten application documents in agreed order',()=>{
+ const {ctx}=harness();const text='令和８年度\nワーケーション勤務\n導入奨励金\n１ 支給申請 提出書類一覧表\n申請書、事業所一覧、誓約書、雇用保険関係書類、労働条件通知書、就業規則、テレワークに関する規定、会社案内、履歴事項全部証明書、納税証明書\n個人事業主の開業届、住民票記載事項証明書、委任状、水道光熱費の領収書\n２ 実績報告 提出書類一覧表';
+ const result=ctx.guidelineFieldsFromText_(text),application=result.fields.filter(f=>f.stages.includes('application')),reports=result.fields.filter(f=>f.stages.includes('results'));
+ assert.equal(application.length,10);assert.deepEqual(Array.from(application,f=>f.id),['document_applicationForm','document_officeList','document_pledge','document_employmentInsurance','document_employmentContract','document_workRules','document_teleworkRules','document_companyGuide','document_registry','document_taxCertificate']);assert(application.every(f=>f.type==='file'));assert(!application.some(f=>/個人|委任状|水道|所在地確認/.test(f.label)));assert.equal(application[4].required,false);assert.equal(application[5].required,false);assert.equal(application[6].required,false);assert.equal(reports.length,7);assert(reports.some(f=>f.id==='document_resultsOfficeList'));assert(!reports.some(f=>f.id==='document_applicationForm'));assert(!result.fields.some(f=>f.id==='bankAccount'));
+ const other=ctx.guidelineFieldsFromText_('別の助成金の募集要項です。申請書には企業名と住所を記載してください。説明を確認してください。');assert(other.fields.some(f=>f.id==='company'));assert(other.fields.filter(f=>f.type==='file').length<10);
+});
