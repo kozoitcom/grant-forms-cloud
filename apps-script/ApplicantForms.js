@@ -48,7 +48,7 @@ function getApplicantFormPreview(input) {
   if (input && String(input.grant).startsWith('schema:')) {
     const definition = requirementRead_(input.grant.slice(7));
     applicantPrefill_(input.companyId,input.sourceReceipt,input.grant);
-    return {url:ScriptApp.getService().getUrl().replace(/\/dev$/, '/exec')+'?grant='+encodeURIComponent(input.grant)+'&preview=1&v='+definition.revision+(input.companyId?'&companyId='+encodeURIComponent(input.companyId):'')+(input.sourceReceipt?'&sourceReceipt='+encodeURIComponent(input.sourceReceipt):'')};
+    return {url:ScriptApp.getService().getUrl().replace(/\/dev$/, '/exec')+'?grant='+encodeURIComponent(input.grant)+'&preview=1&v='+definition.revision+(['application','results'].includes(input.stage)?'&stage='+input.stage:'')+(input.companyId?'&companyId='+encodeURIComponent(input.companyId):'')+(input.sourceReceipt?'&sourceReceipt='+encodeURIComponent(input.sourceReceipt):'')};
   }
   if (!input || input.grant !== 'women-r8') throw new Error('助成金を選び直してください。');
   // Resolve both identifiers now. Never put company details or private ledger entries in the URL.

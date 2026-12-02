@@ -124,3 +124,10 @@ test('selected PDF remains in native file input after choosing or dropping it',a
  await input.handlers.change({target:input});assert.equal(input.value,'C:\\fakepath\\募集要項.pdf');assert.equal(input.files[0],file);assert.equal(nodes.get('guideline-selected').textContent,file.name);
  const other={name:'新しい募集要項.pdf',size:200};await drop([other]);assert.equal(input.files[0],other);assert.equal(nodes.get('guideline-selected').textContent,other.name);
 });
+
+test('application and results tabs keep additions, reordering, deletion and preview stage separate',async()=>{
+ const {nodes,calls,drop}=simpleGuidelinePage();nodes.get('guideline-title').value='助成金';nodes.get('guideline-year').value='令和8年度';nodes.get('guideline-text').value='';await drop([{name:'募集要項.pdf',size:100}]);await nodes.get('guideline-form').handlers.submit({preventDefault(){}});
+ assert.equal(nodes.get('guideline-items').children.length,1);nodes.get('guideline-tab-results').onclick();assert.equal(nodes.get('guideline-items').children.length,0);nodes.get('guideline-add').onclick();assert.equal(nodes.get('guideline-items').children.length,1);
+ await nodes.get('guideline-create').onclick();const input=calls.find(c=>c.name==='saveRequirementForm').args[0];assert.equal(input.fields.length,2);assert.equal(input.fields[1].stages[0],'results');assert.equal(calls.find(c=>c.name==='getApplicantFormPreview').args[0].stage,'results');
+ nodes.get('guideline-items').children[0].children[0].children.find(e=>e.textContent==='削除').onclick();assert.equal(nodes.get('guideline-items').children.length,0);nodes.get('guideline-tab-application').onclick();assert.equal(nodes.get('guideline-items').children.length,1);
+});

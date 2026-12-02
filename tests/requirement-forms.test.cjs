@@ -110,3 +110,8 @@ test('free PDF extraction contacts only Google and trashes temporary converted d
  assert(ctx.guidelineDriveText_('pdf-id').includes('企業名'));assert.equal(requests,2);assert.equal(trashed,true);
  ctx.UrlFetchApp={fetch(){return {getResponseCode:()=>403}}};assert.throws(()=>ctx.guidelineDriveText_('pdf-id'),/貼り付け/);
 });
+
+test('free guideline rules classify application, results and shared documents from section context',()=>{
+ const {ctx}=harness();const r=ctx.guidelineFieldsFromText_('申請に必要な書類\n企業名を記入します。\n申請書と誓約書を提出してください。\n実績報告に必要な書類\n企業名を記入します。\n実績報告書と誓約書を提出してください。\n実施状況を確認できる資料を提出してください。');
+ assert.deepEqual(Array.from(r.fields.find(f=>f.id==='company').stages),['application','results']);assert.deepEqual(Array.from(r.fields.find(f=>f.id==='document_applicationForm').stages),['application']);assert.deepEqual(Array.from(r.fields.find(f=>f.id==='document_resultsReport').stages),['results']);assert(r.fields.find(f=>f.id==='document_pledge').stages.includes('results'));
+});
