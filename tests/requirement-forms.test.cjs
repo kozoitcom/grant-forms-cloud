@@ -96,3 +96,17 @@ test('failed attachment replacement restores prior files',()=>{
  const {ctx,files}=harness();const old={getId:()=> 'old',isTrashed:()=>false,trashed:false,setTrashed(v){this.trashed=v}};files.set('old',old);const created={getId:()=> 'new',trashed:false,setTrashed(v){this.trashed=v},setName(){throw Error('rename failed')}};
  const folder={createFile:()=>created,getFilesByName:()=>({hasNext:()=>false})};assert.throws(()=>ctx.replaceGrantSubmissionFiles_(folder,[{key:'doc',name:'書類.pdf',blob:{setName(){return this}},previous:{fileId:'old'}}]),/rename failed/);assert.equal(old.trashed,false);assert.equal(created.trashed,true);
 });
+
+
+
+test('free guideline extraction uses only matching text and never calls paid AI',()=>{
+ const {ctx}=harness();ctx.UrlFetchApp={fetch(){throw Error('network must not be called for pasted text')}};
+ const result=ctx.analyzeGuidelineWithoutPaidAi({text:'申請書には企業名と住所を記入します。誓約書を提出してください。事業計画書は対象者のみ提出。説明の記載です。'});
+ assert.equal(result.provider,'rules');assert.equal(result.paidAiUsed,false);assert(result.fields.some(f=>f.id==='company'));assert(result.fields.some(f=>f.label==='誓約書'));assert(result.fields.every(f=>f.required===false));assert(!result.fields.some(f=>f.id==='email'));assert.throws(()=>ctx.guidelineFieldsFromText_('短い'));
+});
+test('free PDF extraction contacts only Google and trashes temporary converted document',()=>{
+ const {ctx}=harness();let trashed=false;ctx.ScriptApp={getOAuthToken:()=> 'token'};ctx.DriveApp.getFileById=()=>({setTrashed(v){trashed=v}});let requests=0;
+ ctx.UrlFetchApp={fetch(url){assert(url.startsWith('https://www.googleapis.com/drive/'));requests++;return requests===1?{getResponseCode:()=>200,getContentText:()=>JSON.stringify({id:'temporary',mimeType:'application/vnd.google-apps.document'})}:{getResponseCode:()=>200,getContentText:()=> '募集要項には企業名と住所と誓約書の提出についての説明が記載されています。'};}};
+ assert(ctx.guidelineDriveText_('pdf-id').includes('企業名'));assert.equal(requests,2);assert.equal(trashed,true);
+ ctx.UrlFetchApp={fetch(){return {getResponseCode:()=>403}}};assert.throws(()=>ctx.guidelineDriveText_('pdf-id'),/貼り付け/);
+});

@@ -76,7 +76,7 @@ function simpleGuidelinePage(){
  const html=fs.readFileSync(path.join(app,'GrantSetupView.html'),'utf8'),script=html.match(/<script>([\s\S]*?)<\/script>/)[1],nodes=new Map(),calls=[];
  const element=tag=>({tagName:tag,value:'',checked:false,disabled:false,hidden:false,children:[],handlers:{},append(...items){this.children.push(...items)},replaceChildren(...items){this.children=items},addEventListener(name,fn){const old=this.handlers[name];this.handlers[name]=old?async e=>{await old(e);await fn(e)}:fn}});
  const document={getElementById:id=>{if(!nodes.has(id))nodes.set(id,element(id));return nodes.get(id)},createElement:element,querySelectorAll:()=>[...nodes.values()]};
- const responses={getOpenAiRequirementSettings:{configured:true,model:'test-model'},beginGrantMaterialBatch:{id:'batch'},uploadGrantMaterialFile:true,completeGrantMaterialBatch:true,analyzeRequirementMaterial:{fields:[{id:'company',label:'会社名',type:'text',required:true,enabled:true,help:'法人名を記入',source:'募集要項1頁'}],warnings:['条件を確認']},saveRequirementForm:{id:'draft',revision:1}};
+ const responses={getOpenAiRequirementSettings:{configured:true,model:'test-model'},beginGrantMaterialBatch:{id:'batch'},uploadGrantMaterialFile:true,completeGrantMaterialBatch:true,analyzeGuidelineWithoutPaidAi:{fields:[{id:'company',label:'会社名',type:'text',required:true,enabled:true,help:'法人名を記入',source:'募集要項1頁'}],warnings:['条件を確認']},saveRequirementForm:{id:'draft',revision:1}};
  const rpc=new Proxy({withSuccessHandler(fn){const request={withFailureHandler(){return new Proxy({}, {get:(_,name)=>(...args)=>{calls.push({name,args});fn(responses[name]);}})}};return request;}},{get:(target,name)=>target[name]});
  class FileReader{readAsDataURL(){this.result='data:application/pdf;base64,JVBERi0=';this.onload();}}
  const context={document,window:{addEventListener(){}},google:{script:{run:rpc}},FileReader,crypto:{randomUUID:()=> '11111111-1111-1111-1111-111111111111'},console};vm.createContext(context);vm.runInContext(script,context);
@@ -89,10 +89,10 @@ test('simple guideline screen accepts only a single PDF and removes mixed-file a
  await drop([{name:'large.pdf',size:16*1024*1024}]);assert.match(nodes.get('guideline-status').textContent,/15 MB/);
  assert(!html.includes('material-history'));assert(!html.includes('空欄様式'));assert(!html.includes('記入済み見本'));
 });
-test('simple guideline screen requires consent, analyzes PDF once and saves a draft without publication',async()=>{
+test('simple guideline screen uses free extraction without AI consent or paid requests and saves a draft without publication',async()=>{
  const {nodes,calls,drop}=simpleGuidelinePage();nodes.get('guideline-title').value='助成金';nodes.get('guideline-year').value='令和8年度';await drop([{name:'要項.pdf',size:100}]);
- await nodes.get('guideline-form').handlers.submit({preventDefault(){}});assert(!calls.some(c=>c.name==='beginGrantMaterialBatch'));nodes.get('guideline-consent').checked=true;
- await nodes.get('guideline-form').handlers.submit({preventDefault(){}});assert.equal(calls.filter(c=>c.name==='analyzeRequirementMaterial').length,1);assert.equal(calls.find(c=>c.name==='beginGrantMaterialBatch').args[0].files[0].role,'guidelines');assert.equal(nodes.get('guideline-items').children.length,1);assert.equal(nodes.get('guideline-result').hidden,false);
+ nodes.get('guideline-text').value='';
+ await nodes.get('guideline-form').handlers.submit({preventDefault(){}});assert.equal(calls.filter(c=>c.name==='analyzeGuidelineWithoutPaidAi').length,1);assert.equal(calls.find(c=>c.name==='beginGrantMaterialBatch').args[0].files[0].role,'guidelines');assert.equal(nodes.get('guideline-items').children.length,1);assert.equal(nodes.get('guideline-result').hidden,false);assert(!calls.some(c=>/OpenAi|analyzeRequirementMaterial/.test(c.name))); 
  await nodes.get('guideline-save').onclick();const saved=calls.find(c=>c.name==='saveRequirementForm').args[0];assert.equal(saved.title,'助成金');assert.equal(saved.batchIds[0],'batch');assert(!calls.some(c=>c.name==='publishRequirementForm'));assert.equal(nodes.get('guideline-file').disabled,false);
  const admin=fs.readFileSync(path.join(app,'GrantAdmin.html'),'utf8');assert(!admin.includes('各システムを単独で開く'));assert(!admin.includes("createHtmlOutputFromFile('RequirementEditor')"));
 });

@@ -1,4 +1,4 @@
-<p>募集要項をアップロードすると、申請に必要な項目の一覧を表示します。</p>
+<p>募集要項をアップロードすると、記載された語句から必要項目の候補を一覧表示します。有料AI APIは使用しません。</p>
 <section><h2>募集要項</h2>
 <form id="guideline-form">
 <label for="guideline-title">助成金名</label><input id="guideline-title" maxlength="180" required>
@@ -8,16 +8,11 @@
 <label for="guideline-file">またはPDFを選択</label><input id="guideline-file" type="file" accept=".pdf,application/pdf">
 <p>募集要項のPDFを1件、15 MB以内で選択してください。</p><p id="guideline-selected" role="status"></p>
 </div>
-<label><input id="guideline-consent" type="checkbox" style="width:auto"> 募集要項をOpenAI APIへ送信して解析することと、API利用料が発生する場合があることを確認しました</label>
+<details><summary>PDFの文字が読み取れない場合：本文を貼り付ける</summary><label for="guideline-text">募集要項の本文（PDFと併せて指定すると、この文章を優先します）</label><textarea id="guideline-text" rows="6" maxlength="2000000"></textarea></details><p>Googleドライブで文字を読み取り、語句を照合します。必須条件などは原文で確認してください。</p>
 <button id="guideline-analyze" type="submit">必要項目の一覧を表示</button>
 <p id="guideline-status" role="status" style="white-space:pre-wrap"></p>
 </form>
-<details id="guideline-settings"><summary>GPT接続設定（初回・変更時のみ）</summary>
-<label for="guideline-key">OpenAI APIキー</label><input id="guideline-key" autocomplete="new-password" spellcheck="false" maxlength="515">
-<label for="guideline-model">GPTモデルID</label><input id="guideline-model" maxlength="85">
-<button id="guideline-settings-save" type="button">保存して接続を確認</button><p id="guideline-settings-status" role="status"></p>
-<a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">OpenAI APIキーを取得する</a>
-</details>
+
 </section>
 <section id="guideline-result" hidden><h2>申請に必要な項目</h2><p id="guideline-count"></p><ol id="guideline-items"></ol>
 <p id="guideline-warnings" style="white-space:pre-wrap"></p>
@@ -33,26 +28,26 @@ el('guideline-file').addEventListener('change',e=>{selectFile([...e.target.files
 for(const name of ['dragover','drop'])el('guideline-drop').addEventListener(name,e=>e.preventDefault());
 el('guideline-drop').addEventListener('drop',e=>selectFile([...e.dataTransfer.files]));
 window.addEventListener('dragover',e=>e.preventDefault());window.addEventListener('drop',e=>e.preventDefault());
-for(const id of ['guideline-title','guideline-year'])el(id).addEventListener('input',reset);
+for(const id of ['guideline-title','guideline-year','guideline-text'])el(id).addEventListener('input',reset);
 function setBusy(value){busy=value;for(const input of document.querySelectorAll('#guideline-form input,#guideline-form button,#guideline-settings input,#guideline-settings button,#guideline-save'))input.disabled=value;}
 const read=file=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=()=>no(Error('PDFを読み込めませんでした。'));r.readAsDataURL(file);});
-function show(data){const list=el('guideline-items');list.replaceChildren();for(const f of data.fields){const row=document.createElement('li'),name=document.createElement('strong'),description=document.createElement('p');name.textContent=f.label+'（'+(f.required?'必須':'任意・条件による')+'）';row.append(name);const text=[f.help,f.source].filter(Boolean).join(' ／ ');if(text){description.textContent=text;row.append(description);}list.append(row);}el('guideline-count').textContent=data.fields.length+'項目';el('guideline-warnings').textContent=(data.warnings||[]).join('\n');el('guideline-result').hidden=false;}
+function show(data){const list=el('guideline-items');list.replaceChildren();for(const f of data.fields){const row=document.createElement('li'),name=document.createElement('strong'),description=document.createElement('p');name.textContent=f.label+'（'+(f.required?'必須':'要確認')+'）';row.append(name);const text=[f.help,f.source].filter(Boolean).join(' ／ ');if(text){description.textContent=text;row.append(description);}list.append(row);}el('guideline-count').textContent=data.fields.length+'項目';el('guideline-warnings').textContent=(data.warnings||[]).join('\n');el('guideline-result').hidden=false;}
 el('guideline-form').addEventListener('submit',async e=>{e.preventDefault();if(busy)return;
-if(!selected){el('guideline-status').textContent='募集要項のPDFを選択してください。';return;}
-if(!el('guideline-consent').checked){el('guideline-status').textContent='OpenAI APIへの送信確認にチェックしてください。';return;}
+if(!selected&&!el('guideline-text').value.trim()){el('guideline-status').textContent='募集要項のPDFを選択してください。';return;}
 const title=el('guideline-title').value.trim(),year=el('guideline-year').value.trim();if(!title||!year){el('guideline-status').textContent='助成金名と年度を入力してください。';return;}
 setBusy(true);result=null;saved=null;el('guideline-result').hidden=true;
 try{
+ if(!el('guideline-text').value.trim()){
  if(!pending){const requestId=crypto.randomUUID();pending={requestId,batch:null,uploaded:false};}
  if(!pending.batch){el('guideline-status').textContent='募集要項の保存先を準備しています…';pending.batch=await rpc('beginGrantMaterialBatch',{requestId:pending.requestId,grant:'',title,year,files:[{name:selected.name,size:selected.size,role:'guidelines',documentKey:'',documentTitle:'募集要項'}]});}
  if(!pending.uploaded){el('guideline-status').textContent='募集要項を保存しています…';await rpc('uploadGrantMaterialFile',{id:pending.batch.id,index:0,base64:await read(selected)});pending.uploaded=true;}
  await rpc('completeGrantMaterialBatch',pending.batch.id);
+ }
  el('guideline-status').textContent='募集要項から必要項目を解析しています。完了までこの画面を開いたままお待ちください。';
- result=await rpc('analyzeRequirementMaterial',{batchId:pending.batch.id,index:0,provider:'openai',consent:true});show(result);el('guideline-status').textContent='必要項目の一覧を作成しました。';
+ result=await rpc('analyzeGuidelineWithoutPaidAi',{batchId:pending?.batch?.id,index:0,text:el('guideline-text').value.trim()});show(result);el('guideline-status').textContent='必要項目の一覧を作成しました。';
 }catch(error){el('guideline-status').textContent=(error.message||'解析に失敗しました。')+'\n選択したPDFは残っています。確認後に再試行できます。';}finally{setBusy(false);}
 });
-el('guideline-save').onclick=async()=>{if(busy||!result)return;setBusy(true);try{saved=await rpc('saveRequirementForm',{id:saved?.id||'',revision:saved?.revision||0,title:el('guideline-title').value.trim(),year:el('guideline-year').value.trim(),fields:result.fields,batchIds:[pending.batch.id]});el('guideline-save-status').textContent='必要項目の一覧を下書きとして保存しました。';}catch(e){el('guideline-save-status').textContent=e.message;}finally{setBusy(false);}};
-el('guideline-settings-save').onclick=async()=>{if(busy)return;setBusy(true);try{await rpc('saveOpenAiRequirementSettings',{key:el('guideline-key').value,model:el('guideline-model').value});const r=await rpc('authorizeGrantAiConnection');el('guideline-settings-status').textContent=r.message;}catch(e){el('guideline-settings-status').textContent=e.message;}finally{setBusy(false);}};
-rpc('getOpenAiRequirementSettings').then(s=>{el('guideline-key').value=s.key||'';el('guideline-model').value=s.model;el('guideline-settings').open=!s.configured;el('guideline-settings-status').textContent=s.configured?'接続設定は保存済みです。':'OpenAI APIキーを登録してください。';}).catch(e=>{el('guideline-settings').open=true;el('guideline-settings-status').textContent=e.message;});
+el('guideline-save').onclick=async()=>{if(busy||!result)return;setBusy(true);try{saved=await rpc('saveRequirementForm',{id:saved?.id||'',revision:saved?.revision||0,title:el('guideline-title').value.trim(),year:el('guideline-year').value.trim(),fields:result.fields,batchIds:pending?.batch?.id?[pending.batch.id]:[]});el('guideline-save-status').textContent='必要項目の一覧を下書きとして保存しました。';}catch(e){el('guideline-save-status').textContent=e.message;}finally{setBusy(false);}};
+
 })();
 </script>

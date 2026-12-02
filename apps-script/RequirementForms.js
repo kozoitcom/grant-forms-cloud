@@ -282,3 +282,30 @@ function replaceGrantSubmissionFiles_(folder,uploads){
 
 
 function requirementSavedFiles_(invite){const record=submittedRequirementRecord_(invite);if(!record)return [];return Object.keys(existingSubmissionDocuments_(existingSubmissionFolder_(record.folderId,record.folderUrl),record.documents||{},record.definition?.fields||[]));}
+
+/** Free, rule-based guideline extraction. Never calls paid AI providers. */
+function analyzeGuidelineWithoutPaidAi(input){
+ requireGrantAdmin_();let text=String(input?.text||'').trim(),name='貼り付けた募集要項';
+ if(!text){const batch=materialBatch_(input?.batchId).manifest,item=batch.files[input.index];if(batch.state!=='completed'||!item||item.deletedAt||item.role!=='guidelines'||!item.fileId)throw Error('保存済みの募集要項PDFを指定してください。');name=item.name;text=guidelineDriveText_(item.fileId);}
+ const result=guidelineFieldsFromText_(text);return {...result,name,provider:'rules',paidAiUsed:false};
+}
+function guidelineDriveText_(fileId){
+ const headers={Authorization:'Bearer '+ScriptApp.getOAuthToken()};let converted='';
+ try{
+ const copy=UrlFetchApp.fetch('https://www.googleapis.com/drive/v2/files/'+encodeURIComponent(fileId)+'/copy?convert=true&ocr=true&ocrLanguage=ja',{method:'post',contentType:'application/json',headers,muteHttpExceptions:true,payload:JSON.stringify({title:'募集要項の一時文字読み取り'})});
+ if(copy.getResponseCode()!==200)throw Error('Googleドライブの文字読み取りを実行できません。下の本文欄へ募集要項の文章を貼り付けてください。');
+ const metadata=JSON.parse(copy.getContentText());converted=metadata.id;if(!converted||metadata.mimeType!=='application/vnd.google-apps.document')throw Error('PDFを文字に変換できませんでした。募集要項の本文を貼り付けてください。');
+ const response=UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(converted)+'/export?mimeType=text%2Fplain',{headers,muteHttpExceptions:true});
+ if(response.getResponseCode()!==200)throw Error('読み取った文章を取得できません。募集要項の本文を貼り付けてください。');return response.getContentText();
+ }finally{if(converted)try{DriveApp.getFileById(converted).setTrashed(true);}catch(_){}}
+}
+function guidelineFieldsFromText_(raw){
+ const text=String(raw||'').normalize('NFKC');if(text.length>2000000)throw Error('募集要項の本文は200万文字以内にしてください。');if(text.replace(/\s/g,'').length<30)throw Error('十分な文字を読み取れませんでした。募集要項の本文を貼り付けてください。');
+ const lines=text.split(/\r?\n/).map(s=>s.trim()).filter(Boolean),fields=[],seen=new Set();
+ function add(id,label,type,expression){const matches=lines.filter(s=>expression.test(s));if(!matches.length||seen.has(id))return;seen.add(id);fields.push({id,label,type,enabled:true,required:false,options:[],stages:['application'],condition:null,help:'募集要項の記載から抽出した候補です。提出の要否・対象条件は原文を確認してください。',source:matches.slice(0,2).join(' ／ ').slice(0,1000),target:''});}
+ const basics=[['company','会社名・屋号','text',/会社名|企業名|法人名|事業者名|商号|屋号/],['address','事業所所在地','text',/事業所所在地|本店所在地|本社所在地|住所/],['representative','代表者氏名','text',/代表者.{0,5}(氏名|名)|代表社員/],['person','担当者名','text',/担当者.{0,4}(氏名|名)/],['phone','電話番号','text',/電話番号|連絡先電話/],['email','メールアドレス','email',/メールアドレス|電子メール|E-?mail/i],['industry','業種','text',/業種/],['employeeCount','従業員数','number',/従業員数|労働者数|雇用者数/],['applicationDate','申請日','date',/申請日|記入日/],['bankAccount','振込先口座','text',/口座|振込先/]];
+ for(const args of basics)add(...args);
+ const docs=[['applicationForm','申請書',/申請書|支給申請書|交付申請書/],['pledge','誓約書',/誓約書/],['consent','同意書',/同意書/],['businessPlan','事業計画書',/事業計画書|取組計画書/],['resultsReport','実績報告書',/実績報告書/],['registry','登記事項証明書',/登記事項証明書|履歴事項全部証明書/],['taxCertificate','納税証明書',/納税証明書/],['companyGuide','会社案内・会社概要',/会社案内|会社概要/],['organizationChart','組織図',/組織図/],['genderList','男女別一覧',/男女別一覧/],['officeList','事業所一覧',/事業所一覧/],['workRules','就業規則',/就業規則/],['wageLedger','賃金台帳',/賃金台帳/],['employmentInsurance','雇用保険関係書類',/雇用保険.{0,12}(通知書|証明書|確認書)/]];
+ for(const [id,label,re]of docs)add('document_'+id,label,'file',re);
+ return {fields:requirementFields_(fields),warnings:['有料AI APIは使用していません。語句の照合による候補一覧です。','必須・任意、提出免除、複雑な条件や様式内部の項目は自動確定しません。募集要項と照合してください。',...(fields.length?[]:['対応する項目名を見つけられませんでした。抽出0件です。原文を確認してください。'])]};
+}
