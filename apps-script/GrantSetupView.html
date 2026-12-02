@@ -14,24 +14,45 @@
 </form>
 
 </section>
-<section id="guideline-result" hidden><h2>申請に必要な項目</h2><p id="guideline-count"></p><ol id="guideline-items"></ol>
+<details style="margin:16px 0"><summary>保存した項目を読み込む</summary><select id="guideline-saved"></select><button id="guideline-load" type="button">読み込む</button></details>
+<section id="guideline-result" hidden><h2>申請に必要な項目</h2><p id="guideline-count"></p><div id="guideline-items"></div><button id="guideline-add" type="button">項目を追加</button>
 <p id="guideline-warnings" style="white-space:pre-wrap"></p>
 <p>募集要項に記載のない詳細は、別途確認が必要です。この一覧は申請者へ自動公開されません。</p>
-<button id="guideline-save" type="button">一覧を保存</button><p id="guideline-save-status" role="status"></p></section>
+<button id="guideline-save" type="button">項目を保存</button> <button id="guideline-create" type="button">項目作成（申請フォームを作成）</button><p><a id="guideline-preview" target="_blank" rel="noopener noreferrer" hidden>作成した申請フォームを確認</a></p><p>「項目作成」で下書きの申請フォームを作成します。申請者への公開は行いません。</p><p id="guideline-save-status" role="status"></p></section>
 <script>
 (()=>{
 const el=id=>document.getElementById(id),rpc=(name,...args)=>new Promise((ok,no)=>google.script.run.withSuccessHandler(ok).withFailureHandler(no)[name](...args));
 let selected=null,busy=false,pending=null,result=null,saved=null;
-function reset(){pending=null;result=null;saved=null;el('guideline-result').hidden=true;el('guideline-save-status').textContent='';}
+function reset(){pending=null;result=null;saved=null;el('guideline-preview').hidden=true;el('guideline-result').hidden=true;el('guideline-save-status').textContent='';}
 function selectFile(files){if(busy)return;if(files.length!==1){el('guideline-status').textContent='募集要項のPDFを1件だけ選択してください。';return;}const file=files[0];if(!/\.pdf$/i.test(file.name)||file.size<=0||file.size>15*1024*1024){el('guideline-status').textContent='募集要項はPDF・15 MB以内で選択してください。';return;}selected=file;reset();el('guideline-selected').textContent=file.name;el('guideline-status').textContent='';}
 el('guideline-file').addEventListener('change',e=>{selectFile([...e.target.files]);e.target.value='';});
 for(const name of ['dragover','drop'])el('guideline-drop').addEventListener(name,e=>e.preventDefault());
 el('guideline-drop').addEventListener('drop',e=>selectFile([...e.dataTransfer.files]));
 window.addEventListener('dragover',e=>e.preventDefault());window.addEventListener('drop',e=>e.preventDefault());
-for(const id of ['guideline-title','guideline-year','guideline-text'])el(id).addEventListener('input',reset);
-function setBusy(value){busy=value;for(const input of document.querySelectorAll('#guideline-form input,#guideline-form button,#guideline-settings input,#guideline-settings button,#guideline-save'))input.disabled=value;}
+for(const id of ['guideline-title','guideline-year'])el(id).addEventListener('input',()=>{pending=null;if(result)edited();});
+el('guideline-text').addEventListener('input',reset);
+function setBusy(value){busy=value;for(const input of document.querySelectorAll('#guideline-form input,#guideline-form textarea,#guideline-form button,#guideline-result input,#guideline-result textarea,#guideline-result select,#guideline-result button'))input.disabled=value;}
 const read=file=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=()=>no(Error('PDFを読み込めませんでした。'));r.readAsDataURL(file);});
-function show(data){const list=el('guideline-items');list.replaceChildren();for(const f of data.fields){const row=document.createElement('li'),name=document.createElement('strong'),description=document.createElement('p');name.textContent=f.label+'（'+(f.required?'必須':'要確認')+'）';row.append(name);const text=[f.help,f.source].filter(Boolean).join(' ／ ');if(text){description.textContent=text;row.append(description);}list.append(row);}el('guideline-count').textContent=data.fields.length+'項目';el('guideline-warnings').textContent=(data.warnings||[]).join('\n');el('guideline-result').hidden=false;}
+function edited(){el('guideline-preview').hidden=true;el('guideline-save-status').textContent='未保存の変更があります。';}
+function show(data){
+ const list=el('guideline-items');list.replaceChildren();let count=0;
+ const addControl=(parent,title,control)=>{const label=document.createElement('label');label.append(title,control);parent.append(label);};
+ for(const [i,f] of data.fields.entries()){if(f.removed)continue;count++;
+ const row=document.createElement('div');row.style.cssText='border:1px solid #ccdadd;border-radius:8px;padding:12px;margin:8px 0';
+ const details=document.createElement('details'),summary=document.createElement('summary');summary.style.cursor='pointer';summary.textContent=count+'. '+f.label;details.append(summary);
+ const actions=document.createElement('div');actions.style.cssText='display:flex;gap:8px;align-items:center;flex-wrap:wrap';
+ for(const [key,title]of [['enabled','使用する'],['required','必須']]){const box=document.createElement('input');box.type='checkbox';box.style.width='auto';box.checked=key==='enabled'?f.enabled!==false:!!f.required;box.onchange=()=>{if(busy)return;f[key]=box.checked;edited();};addControl(actions,title,box);}
+ for(const [title,delta]of [['↑',-1],['↓',1]]){const button=document.createElement('button');button.type='button';button.textContent=title;button.setAttribute('aria-label',f.label+(delta<0?'を上へ':'を下へ'));button.onclick=()=>{if(busy)return;let j=i+delta;while(data.fields[j]?.removed)j+=delta;if(j<0||j>=data.fields.length)return;[data.fields[i],data.fields[j]]=[data.fields[j],data.fields[i]];edited();show(data);};actions.append(button);}
+ const remove=document.createElement('button');remove.type='button';remove.textContent='削除';remove.style.background='#a52b36';remove.onclick=()=>{if(busy)return;if(saved?.published?.fields.some(old=>old.id===f.id)){f.removed=true;f.enabled=false;f.stages=[];}else data.fields.splice(i,1);edited();show(data);};actions.append(remove);
+ const name=document.createElement('input');name.value=f.label;name.maxLength=160;name.oninput=()=>{f.label=name.value;summary.textContent=(data.fields.filter(x=>!x.removed).indexOf(f)+1)+'. '+name.value;edited();};addControl(details,'項目名',name);
+ const type=document.createElement('select');for(const [value,title]of [['text','短い文章'],['textarea','長い文章'],['number','数値'],['date','日付'],['email','メール'],['select','プルダウン'],['checkbox','同意チェック'],['file','提出PDF'],['file_word','提出Word'],['file_excel','提出Excel']])type.add(new Option(title,value));type.value=f.type;type.onchange=()=>{f.type=type.value;edited();};addControl(details,'入力形式',type);
+ const help=document.createElement('textarea');help.value=f.help||'';help.oninput=()=>{f.help=help.value;edited();};addControl(details,'説明',help);
+ const options=document.createElement('textarea');options.value=(f.options||[]).join('\n');options.oninput=()=>{f.options=options.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);edited();};addControl(details,'選択肢（プルダウンの場合、1行に1つ）',options);
+ const source=document.createElement('p');source.textContent=f.source||'';details.append(source);row.append(actions,details);list.append(row);
+ }
+ el('guideline-count').textContent=count+'項目';el('guideline-warnings').textContent=(data.warnings||[]).join('\n');el('guideline-result').hidden=false;
+}
+el('guideline-add').onclick=()=>{if(busy||!result)return;const id='custom_'+crypto.randomUUID().replace(/-/g,'');result.fields.push({id,label:'追加項目',type:'text',enabled:true,required:false,help:'',source:'手動追加',options:[],stages:['application'],condition:null,target:''});edited();show(result);};
 el('guideline-form').addEventListener('submit',async e=>{e.preventDefault();if(busy)return;
 if(!selected&&!el('guideline-text').value.trim()){el('guideline-status').textContent='募集要項のPDFを選択してください。';return;}
 const title=el('guideline-title').value.trim(),year=el('guideline-year').value.trim();if(!title||!year){el('guideline-status').textContent='助成金名と年度を入力してください。';return;}
@@ -47,7 +68,12 @@ try{
  result=await rpc('analyzeGuidelineWithoutPaidAi',{batchId:pending?.batch?.id,index:0,text:el('guideline-text').value.trim()});show(result);el('guideline-status').textContent='必要項目の一覧を作成しました。';
 }catch(error){el('guideline-status').textContent=(error.message||'解析に失敗しました。')+'\n選択したPDFは残っています。確認後に再試行できます。';}finally{setBusy(false);}
 });
-el('guideline-save').onclick=async()=>{if(busy||!result)return;setBusy(true);try{saved=await rpc('saveRequirementForm',{id:saved?.id||'',revision:saved?.revision||0,title:el('guideline-title').value.trim(),year:el('guideline-year').value.trim(),fields:result.fields,batchIds:pending?.batch?.id?[pending.batch.id]:[]});el('guideline-save-status').textContent='必要項目の一覧を下書きとして保存しました。';}catch(e){el('guideline-save-status').textContent=e.message;}finally{setBusy(false);}};
+async function saveFields(){if(!result.fields.some(f=>f.enabled!==false&&!f.removed))throw Error('使用する項目を1件以上登録してください。');saved=await rpc('saveRequirementForm',{id:saved?.id||'',revision:saved?.revision||0,title:el('guideline-title').value.trim(),year:el('guideline-year').value.trim(),fields:result.fields,batchIds:pending?.batch?.id?[pending.batch.id]:(saved?.batchIds||[])});refreshSaved();return saved;}
+el('guideline-save').onclick=async()=>{if(busy||!result)return;setBusy(true);try{await saveFields();el('guideline-save-status').textContent='項目を保存しました。';}catch(e){el('guideline-save-status').textContent=e.message;}finally{setBusy(false);}};
+el('guideline-create').onclick=async()=>{if(busy||!result)return;setBusy(true);el('guideline-preview').hidden=true;try{const d=await saveFields();const preview=await rpc('getApplicantFormPreview',{grant:'schema:'+d.id});el('guideline-preview').href=preview.url;el('guideline-preview').hidden=false;el('guideline-save-status').textContent='申請フォームの下書きを作成しました。「作成した申請フォームを確認」から開けます。';}catch(e){el('guideline-save-status').textContent=e.message;}finally{setBusy(false);}};
 
+function refreshSaved(){rpc('listRequirementForms').then(items=>{const select=el('guideline-saved');select.replaceChildren(new Option('保存した項目を選択',''));for(const d of items)select.add(new Option(d.year+' '+d.title,d.id));}).catch(e=>{el('guideline-save-status').textContent=e.message;});}
+el('guideline-load').onclick=async()=>{if(busy||!el('guideline-saved').value)return;setBusy(true);try{const d=await rpc('getRequirementForm',el('guideline-saved').value);reset();saved=d;result={fields:d.fields,warnings:[]};el('guideline-title').value=d.title;el('guideline-year').value=d.year;show(result);el('guideline-save-status').textContent='保存した項目を読み込みました。';}catch(e){el('guideline-save-status').textContent=e.message;}finally{setBusy(false);}};
+refreshSaved();
 })();
 </script>
