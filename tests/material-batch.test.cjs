@@ -79,7 +79,8 @@ function simpleGuidelinePage(){
  const responses={listRequirementForms:[],getApplicantFormPreview:{url:'https://script.google.com/test?preview=1'},getOpenAiRequirementSettings:{configured:true,model:'test-model'},beginGrantMaterialBatch:{id:'batch'},uploadGrantMaterialFile:true,completeGrantMaterialBatch:true,analyzeGuidelineWithoutPaidAi:{fields:[{id:'company',label:'会社名',type:'text',required:true,enabled:true,help:'法人名を記入',source:'募集要項1頁'}],warnings:['条件を確認']},saveRequirementForm:{id:'draft',revision:1}};
  const rpc=new Proxy({withSuccessHandler(fn){const request={withFailureHandler(){return new Proxy({}, {get:(_,name)=>(...args)=>{calls.push({name,args});fn(responses[name]);}})}};return request;}},{get:(target,name)=>target[name]});
  class FileReader{readAsDataURL(){this.result='data:application/pdf;base64,JVBERi0=';this.onload();}}
- const context={document,Option:function(text,value){this.text=text;this.value=value},window:{addEventListener(){}},google:{script:{run:rpc}},FileReader,crypto:{randomUUID:()=> '11111111-1111-1111-1111-111111111111'},console};vm.createContext(context);vm.runInContext(script,context);
+ class DataTransfer{constructor(){this.files=[];this.items={add:file=>this.files.push(file)};}}
+ const context={document,DataTransfer,Option:function(text,value){this.text=text;this.value=value},window:{addEventListener(){}},google:{script:{run:rpc}},FileReader,crypto:{randomUUID:()=> '11111111-1111-1111-1111-111111111111'},console};vm.createContext(context);vm.runInContext(script,context);
  return {nodes,calls,html,drop:async files=>nodes.get('guideline-drop').handlers.drop({preventDefault(){},dataTransfer:{files}})};
 }
 test('simple guideline screen accepts only a single PDF and removes mixed-file and history controls',async()=>{
@@ -115,4 +116,11 @@ test('guideline items support collapsed edits, add, reorder, delete and draft fo
  const actions=root.children[1].children[0];actions.children.find(e=>e.textContent==='↑').onclick();assert(root.children[0].children[1].children[0].textContent.includes('追加項目'));
  root.children[1].children[0].children.find(e=>e.textContent==='削除').onclick();assert.equal(root.children.length,1);
  await nodes.get('guideline-create').onclick();const saved=calls.find(c=>c.name==='saveRequirementForm');assert.equal(saved.args[0].fields.length,1);assert.equal(saved.args[0].fields[0].label,'追加項目');assert(calls.some(c=>c.name==='getApplicantFormPreview'));assert.equal(nodes.get('guideline-preview').hidden,false);assert.equal(nodes.get('guideline-preview').href,'https://script.google.com/test?preview=1');assert(!calls.some(c=>c.name==='publishRequirementForm'||c.name==='analyzeRequirementMaterial'));
+});
+
+test('selected PDF remains in native file input after choosing or dropping it',async()=>{
+ const {nodes,drop}=simpleGuidelinePage(),file={name:'募集要項.pdf',size:100},input=nodes.get('guideline-file');
+ input.value='C:\\fakepath\\募集要項.pdf';input.files=[file];
+ await input.handlers.change({target:input});assert.equal(input.value,'C:\\fakepath\\募集要項.pdf');assert.equal(input.files[0],file);assert.equal(nodes.get('guideline-selected').textContent,file.name);
+ const other={name:'新しい募集要項.pdf',size:200};await drop([other]);assert.equal(input.files[0],other);assert.equal(nodes.get('guideline-selected').textContent,other.name);
 });

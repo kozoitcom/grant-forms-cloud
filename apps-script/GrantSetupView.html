@@ -24,8 +24,9 @@
 const el=id=>document.getElementById(id),rpc=(name,...args)=>new Promise((ok,no)=>google.script.run.withSuccessHandler(ok).withFailureHandler(no)[name](...args));
 let selected=null,busy=false,pending=null,result=null,saved=null;
 function reset(){pending=null;result=null;saved=null;el('guideline-preview').hidden=true;el('guideline-result').hidden=true;el('guideline-save-status').textContent='';}
-function selectFile(files){if(busy)return;if(files.length!==1){el('guideline-status').textContent='募集要項のPDFを1件だけ選択してください。';return;}const file=files[0];if(!/\.pdf$/i.test(file.name)||file.size<=0||file.size>15*1024*1024){el('guideline-status').textContent='募集要項はPDF・15 MB以内で選択してください。';return;}selected=file;reset();el('guideline-selected').textContent=file.name;el('guideline-status').textContent='';}
-el('guideline-file').addEventListener('change',e=>{selectFile([...e.target.files]);e.target.value='';});
+function selectFile(files){if(busy)return;if(files.length!==1){el('guideline-status').textContent='募集要項のPDFを1件だけ選択してください。';return;}const file=files[0];if(!/\.pdf$/i.test(file.name)||file.size<=0||file.size>15*1024*1024){el('guideline-status').textContent='募集要項はPDF・15 MB以内で選択してください。';return;}selected=file;syncSelectedFile();reset();el('guideline-selected').textContent=file.name;el('guideline-status').textContent='';}
+function syncSelectedFile(){if(!selected||typeof DataTransfer==='undefined')return;try{const transfer=new DataTransfer();transfer.items.add(selected);el('guideline-file').files=transfer.files;}catch(_){}}
+el('guideline-file').addEventListener('change',e=>{if(e.target.files.length)selectFile([...e.target.files]);else syncSelectedFile();});
 for(const name of ['dragover','drop'])el('guideline-drop').addEventListener(name,e=>e.preventDefault());
 el('guideline-drop').addEventListener('drop',e=>selectFile([...e.dataTransfer.files]));
 window.addEventListener('dragover',e=>e.preventDefault());window.addEventListener('drop',e=>e.preventDefault());
