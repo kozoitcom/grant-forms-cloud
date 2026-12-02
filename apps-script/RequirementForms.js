@@ -79,14 +79,14 @@ function requirementPage_(params){
   if(params.invite){invite=readGrantInvitation_(params.invite);if(invite.grant!==params.grant)throw new Error('受付リンクが無効です。');snapshot=resolveRequirementSnapshot_(invite);values=requirementApplicantValues_(invite);}
   else{requireGrantAdmin_();snapshot=requirementRead_(params.grant.slice(7));values=applicantPrefill_(params.companyId,params.sourceReceipt,params.grant);}
   if(!invite&&['application','results'].includes(params.stage))snapshot={...snapshot,title:snapshot.title+(params.stage==='results'?'（実績報告）':''),fields:snapshot.fields.filter(f=>(f.stages||['application']).includes(params.stage))};
-  const p=HtmlService.createTemplateFromFile('RequirementApplicant');p.initial=JSON.stringify({snapshot:requirementDisplaySnapshot_(snapshot),values,token:invite?params.invite:'',preview:!invite,definitionId:invite?'':snapshot.id,submitted:!!invite?.receipt,submissionVersion:invite?(submittedRequirementRecord_(invite)?.submissionVersion||0):0,savedFiles:invite?requirementSavedFiles_(invite):[]}).replace(/</g,'\\u003c');
+  const p=HtmlService.createTemplateFromFile('RequirementApplicant');p.initial=JSON.stringify({snapshot:requirementDisplaySnapshot_(snapshot),values,token:invite?params.invite:'',preview:!invite,definitionId:invite?'':snapshot.id,submitted:!!invite?.receipt,submissionVersion:invite?(submittedRequirementRecord_(invite)?.submissionVersion||0):0,savedFiles:invite?requirementSavedFiles_(invite):[],savedDocuments:invite?requirementPublicDocuments_(invite):{}}).replace(/</g,'\\u003c');
   return p.evaluate().setTitle(snapshot.title+' | 申請フォーム').addMetaTag('viewport','width=device-width, initial-scale=1');
 }
 function requirementDisplaySnapshot_(snapshot){return {revision:snapshot.revision,title:snapshot.title,year:snapshot.year,fields:snapshot.fields.map(({source,target,...f})=>f)};}
 function getRequirementApplicantState(token){
   const invite=readGrantInvitation_(String(token||''));if(!invite.grant.startsWith('schema:'))throw new Error('受付リンクが無効です。');
   const values=requirementApplicantValues_(invite);
-  return {snapshot:requirementDisplaySnapshot_(resolveRequirementSnapshot_(invite)),values,token,preview:false,submitted:!!invite.receipt,submissionVersion:submittedRequirementRecord_(invite)?.submissionVersion||0,savedFiles:requirementSavedFiles_(invite)};
+  return {snapshot:requirementDisplaySnapshot_(resolveRequirementSnapshot_(invite)),values,token,preview:false,submitted:!!invite.receipt,submissionVersion:submittedRequirementRecord_(invite)?.submissionVersion||0,savedFiles:requirementSavedFiles_(invite),savedDocuments:requirementPublicDocuments_(invite)};
 }
 function requirementAnswers_(fields,raw){
   const out={},active=f=>f.enabled&&(!f.condition||String(raw[f.condition.field]??'')===f.condition.equals);
@@ -99,7 +99,7 @@ function requirementAnswers_(fields,raw){
     if(v&&f.type==='checkbox'&&v!=='true')throw new Error(f.label+'を確認してください。');out[f.id]=v;
   }return out;
 }
-/** Save only text answers; file inputs must be reselected after a reload. */
+/** Backward-compatible text-only draft endpoint; preserve any stored attachments. */
 function saveRequirementAnswerDraft(input){
   const token=String(input?.token||''),invite=readGrantInvitation_(token);
   if(!invite.grant.startsWith('schema:'))throw new Error('このリンクは編集できません。');
@@ -109,8 +109,8 @@ function saveRequirementAnswerDraft(input){
   const lock=LockService.getScriptLock();lock.waitLock(20000);
   try{const latest=readGrantInvitation_(token);if(resolveRequirementSnapshot_(latest).revision!==snapshot.revision)throw new Error('項目が更新されました。再読み込みしてください。');
     const file=latest.answerDraftId?DriveApp.getFileById(latest.answerDraftId):null;
-    const old=file?JSON.parse(file.getBlob().getDataAsString('UTF-8')).answers:{};
-    const json=JSON.stringify({revision:snapshot.revision,answers:{...old,...answers},updatedAt:new Date().toISOString()});
+    const prior=file?JSON.parse(file.getBlob().getDataAsString('UTF-8')):{};
+    const json=JSON.stringify({...prior,revision:snapshot.revision,answers:{...(prior.answers||{}),...answers},updatedAt:new Date().toISOString()});
     if(file)file.setContent(json);else{latest.answerDraftId=requirementStore_(true).createFile('answers-'+Utilities.getUuid()+'.json',json,MimeType.PLAIN_TEXT).getId();writeGrantInvitation_(token,latest);}
     return true;
   }finally{lock.releaseLock();}
@@ -132,15 +132,15 @@ function submitRequirementApplication(form){
   if(Number(form.submissionVersion||0)!==Number(old?.submissionVersion||0))throw new Error('別の画面で更新されています。入力内容を控えてから再読み込みしてください。');
   const p=PropertiesService.getScriptProperties(),dest=latest.submissionFolderId||p.getProperty('GRANT_SUBMISSION_FOLDER_ID'),receipt=latest.receipt||Utilities.getUuid(),now=new Date().toISOString();
   let folder=old?existingSubmissionFolder_(old.folderId,old.folderUrl):null;
-  const previous=old?existingSubmissionDocuments_(folder,old.documents||{},old.definition?.fields||snapshot.fields):{},uploads=[],documents={...previous};let total=0;
-  for(const f of snapshot.fields){if(!f.enabled||!['file','file_word','file_excel'].includes(f.type)||(f.condition&&String(raw[f.condition.field]??'')!==f.condition.equals))continue;const blob=form['upload_'+f.id],saved=previous[f.id];if(!blob||!blob.getName?.()){if(f.required&&!saved)throw new Error(f.label+'を添付してください。');if(saved)total+=Number(saved.size||0);continue;}const bytes=blob.getBytes(),ext=requirementUploadExtension_(f,blob,bytes);total+=bytes.length;if(total>20*1024*1024)throw new Error('添付は合計20 MB以内にしてください。');uploads.push({key:f.id,name:f.label.replace(/[\\/]/g,'_')+'.'+ext,blob,size:bytes.length,previous:saved});}
+  const submitted=old?existingSubmissionDocuments_(folder,old.documents||{},old.definition?.fields||snapshot.fields):{},previous=requirementAvailableDocuments_(latest),uploads=[],documents={...submitted};let total=0;
+  for(const f of snapshot.fields){if(!f.enabled||!['file','file_word','file_excel'].includes(f.type)||(f.condition&&String(raw[f.condition.field]??'')!==f.condition.equals))continue;const blob=form['upload_'+f.id],saved=previous[f.id];if(!blob||!blob.getName?.()){if(f.required&&!saved)throw new Error(f.label+'を添付してください。');if(saved){total+=Number(saved.size||0);if(saved.draft){const stored=DriveApp.getFileById(saved.fileId).getBlob(),ext=requirementUploadExtension_(f,stored,stored.getBytes());uploads.push({key:f.id,name:f.label.replace(/[\\/]/g,'_')+'.'+ext,blob:stored,size:Number(saved.size||0),previous:submitted[f.id]});}}continue;}const bytes=blob.getBytes(),ext=requirementUploadExtension_(f,blob,bytes);total+=bytes.length;if(total>20*1024*1024)throw new Error('添付は合計20 MB以内にしてください。');uploads.push({key:f.id,name:f.label.replace(/[\\/]/g,'_')+'.'+ext,blob,size:bytes.length,previous:submitted[f.id]});}
   if(total>20*1024*1024)throw new Error('添付は合計20 MB以内にしてください。');
   if(!folder)folder=(dest?DriveApp.getFolderById(dest):requirementStore_(true)).createFolder(company+' - '+snapshot.title+' - '+receipt);
   Object.assign(documents,replaceGrantSubmissionFiles_(folder,uploads));
   const record={historicalAnswers:old?.historicalAnswers||{},schemaVersion:2,receipt,grant:invite.grant,company,invitedCompany:invite.company,submittedAt:old?.submittedAt||now,updatedAt:now,submissionVersion:Number(old?.submissionVersion||0)+1,values:answers,entity:'',employees:[],genderCounts:null,definition:snapshot,folderId:folder.getId?.()||'',folderUrl:folder.getUrl(),documents};
   const id=p.getProperty('REQUIREMENT_RESPONSE_'+receipt);const file=id?DriveApp.getFileById(id):folder.createFile('入力内容.json',JSON.stringify(record),MimeType.PLAIN_TEXT);if(id)file.setContent(JSON.stringify(record));
-  latest.receipt=receipt;latest.folderUrl=folder.getUrl();latest.lastSubmissionRequestId=String(form.submissionRequestId||'');accumulateSubmittedCompany_(latest,{...record,receipt:receipt+':'+record.submissionVersion});writeGrantInvitation_(token,latest);p.setProperty('REQUIREMENT_RESPONSE_'+receipt,file.getId());
-  return {receipt,submissionVersion:record.submissionVersion,savedFiles:Object.keys(documents),updated:!!old};
+  const draftFolderId=latest.answerDraftFolderId;delete latest.answerDraftFolderId;latest.receipt=receipt;latest.folderUrl=folder.getUrl();latest.lastSubmissionRequestId=String(form.submissionRequestId||'');accumulateSubmittedCompany_(latest,{...record,receipt:receipt+':'+record.submissionVersion});writeGrantInvitation_(token,latest);p.setProperty('REQUIREMENT_RESPONSE_'+receipt,file.getId());if(draftFolderId)try{DriveApp.getFolderById(draftFolderId).setTrashed(true);}catch(_){}
+  return {receipt,submissionVersion:record.submissionVersion,savedFiles:Object.keys(documents),savedDocuments:requirementPublicDocuments_(latest),updated:!!old};
  }finally{lock.releaseLock();}
 }
 function requirementUploadExtension_(f,blob,bytes){
@@ -282,7 +282,7 @@ function replaceGrantSubmissionFiles_(folder,uploads){
 }
 
 
-function requirementSavedFiles_(invite){const record=submittedRequirementRecord_(invite);if(!record)return [];return Object.keys(existingSubmissionDocuments_(existingSubmissionFolder_(record.folderId,record.folderUrl),record.documents||{},record.definition?.fields||[]));}
+function requirementSavedFiles_(invite){return Object.keys(requirementAvailableDocuments_(invite));}
 
 /** Free, rule-based guideline extraction. Never calls paid AI providers. */
 function analyzeGuidelineWithoutPaidAi(input){
@@ -386,4 +386,50 @@ function saveGuidelineDelivery(input){
  if(!invite.prefillFileId)invite.prefill={...(invite.prefill||{}),company,email};
  writeGrantInvitation_(token,invite);const config=JSON.stringify({token});p.setProperty(key,config);p.setProperty('GUIDELINE_DELIVERY_LAST_'+id+'_'+stage,config);return guidelineDeliveryResult_(token,invite);
  }finally{lock.releaseLock();}
+}
+
+/** A draft is used only if it is newer than the latest final submission. */
+function currentRequirementDraft_(invite){
+ if(!invite.answerDraftId)return null;
+ const draft=JSON.parse(DriveApp.getFileById(invite.answerDraftId).getBlob().getDataAsString('UTF-8')),submitted=submittedRequirementRecord_(invite);
+ if(submitted&&String(draft.updatedAt||'')<=String(submitted.updatedAt||submitted.submittedAt||''))return null;
+ return draft;
+}
+function requirementAvailableDocuments_(invite){
+ const record=submittedRequirementRecord_(invite),out=record?existingSubmissionDocuments_(existingSubmissionFolder_(record.folderId,record.folderUrl),record.documents||{},record.definition?.fields||[]):{};
+ const draft=currentRequirementDraft_(invite);for(const [id,metadata]of Object.entries(draft?.documents||{})){
+ try{const file=DriveApp.getFileById(metadata.fileId);if(!file.isTrashed())out[id]={...metadata,size:file.getSize(),draft:true};}catch(_){}
+ }return out;
+}
+function requirementPublicDocuments_(invite){return Object.fromEntries(Object.entries(requirementAvailableDocuments_(invite)).map(([id,d])=>[id,{name:d.name,size:d.size,draft:!!d.draft}]));}
+function saveRequirementFormDraft(form){
+ if(!form||form.website)throw Error('一時保存できません。');const token=String(form.inviteToken||''),invite=readGrantInvitation_(token);
+ if(!invite.grant.startsWith('schema:'))throw Error('入力リンクを確認してください。');const snapshot=resolveRequirementSnapshot_(invite);
+ if(snapshot.revision!==Number(form.revision))throw Error('項目が更新されています。入力内容を控えてから再読み込みしてください。');
+ let raw;try{raw=JSON.parse(form.answersJson);}catch(_){throw Error('入力内容を確認してください。');}
+ const answers={};for(const f of snapshot.fields){if(['file','file_word','file_excel'].includes(f.type))continue;const value=String(raw?.[f.id]??'');if(value.length>4000)throw Error(f.label+'が長すぎます。');answers[f.id]=value;}
+ const lock=LockService.getScriptLock();lock.waitLock(20000);const created=[];let rollbackFile=null,rollbackText='',committed=false;
+ try{
+ const latest=readGrantInvitation_(token);if(resolveRequirementSnapshot_(latest).revision!==snapshot.revision)throw Error('項目が更新されています。再読み込みしてください。');
+ const submitted=submittedRequirementRecord_(latest);if(Number(form.submissionVersion||0)!==Number(submitted?.submissionVersion||0))throw Error('別の画面で送信済みです。再読み込みしてください。');
+ const prior=currentRequirementDraft_(latest)||{},available=requirementAvailableDocuments_(latest),documents={...(prior.documents||{})},uploads=[];let total=0;
+ for(const f of snapshot.fields){
+ if(f.removed||!f.enabled||!['file','file_word','file_excel'].includes(f.type))continue;
+ const blob=form['upload_'+f.id];if(!blob||!blob.getName?.()){if(available[f.id])total+=Number(available[f.id].size||0);continue;}
+ const bytes=blob.getBytes();total+=bytes.length;const ext=requirementUploadExtension_(f,blob,bytes);uploads.push({field:f,blob,ext,size:bytes.length,originalName:String(blob.getName()).split(/[\\/]/).pop().slice(0,240)});
+ }
+ if(total>20*1024*1024)throw Error('添付ファイルは合計20 MB以内にしてください。');
+ let folder=null;if(uploads.length){
+ if(latest.answerDraftFolderId){const existing=DriveApp.getFolderById(latest.answerDraftFolderId);if(!existing.isTrashed())folder=existing;}
+ if(!folder){const p=PropertiesService.getScriptProperties(),destination=latest.submissionFolderId||p.getProperty('GRANT_SUBMISSION_FOLDER_ID'),parent=destination?DriveApp.getFolderById(destination):requirementStore_(true);if(parent.isTrashed?.())throw Error('一時保存先フォルダが削除されています。担当者にご連絡ください。');folder=parent.createFolder('一時保存 - '+latest.company+' - '+Utilities.getUuid());latest.answerDraftFolderId=folder.getId();}
+ for(const item of uploads){const file=folder.createFile(item.blob.copyBlob().setName(item.field.id+'-'+Utilities.getUuid()+'.'+item.ext));created.push(file);documents[item.field.id]={fileId:file.getId(),name:item.originalName,size:item.size,type:item.field.type};}
+ }
+ const now=new Date().toISOString(),payload=JSON.stringify({revision:snapshot.revision,answers:{...(prior.answers||{}),...answers},documents,baseSubmissionVersion:submitted?.submissionVersion||0,updatedAt:now});
+ if(latest.answerDraftId){rollbackFile=DriveApp.getFileById(latest.answerDraftId);rollbackText=rollbackFile.getBlob().getDataAsString('UTF-8');rollbackFile.setContent(payload);}
+ else latest.answerDraftId=requirementStore_(true).createFile('answers-'+Utilities.getUuid()+'.json',payload,MimeType.PLAIN_TEXT).getId();
+ writeGrantInvitation_(token,latest);committed=true;
+ // Retire replaced temporary copies only after the new draft and invitation are persisted.
+ for(const item of uploads){const previous=prior.documents?.[item.field.id];if(previous&&previous.fileId!==documents[item.field.id].fileId)try{DriveApp.getFileById(previous.fileId).setTrashed(true);}catch(_){}}
+ return {savedAt:now,savedFiles:requirementSavedFiles_(latest),savedDocuments:requirementPublicDocuments_(latest)};
+ }catch(error){if(!committed){if(rollbackFile)try{rollbackFile.setContent(rollbackText);}catch(_){}for(const file of created)try{file.setTrashed(true);}catch(_){}}throw error;}finally{lock.releaseLock();}
 }
