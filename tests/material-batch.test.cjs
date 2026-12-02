@@ -72,29 +72,29 @@ test('every public bulk endpoint rejects non-admin users',()=>{
 });
 test('empty listing does not initialize Drive folders',()=>{const {ctx,folders}=harness();assert.equal(ctx.listGrantMaterialBatches().length,0);assert.equal(folders.size,0);});
 
-test('drop handler accepts mixed files, adds later drops, and rejects oversized files and duplicates',async()=>{
-  const html=fs.readFileSync(path.join(app,'GrantSetupView.html'),'utf8');
-  const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
-  const nodes=new Map();
-  const element=tag=>({tagName:tag,value:'',style:{},children:[],handlers:{},disabled:false,
-    append(...items){this.children.push(...items)},add(item){this.children.push(item)},replaceChildren(...items){this.children=items},
-    insertRow(){const item=element('tr');this.children.push(item);return item},insertCell(){const item=element('td');this.children.push(item);return item},
-    setAttribute(){},addEventListener(name,handler){const old=this.handlers[name];this.handlers[name]=old?event=>{old(event);handler(event)}:handler},querySelectorAll(){return []}});
-  const document={getElementById:id=>{if(!nodes.has(id))nodes.set(id,element(id));return nodes.get(id)},createElement:element};
-  let success;
-  const rpc=new Proxy({withSuccessHandler(fn){success=fn;return rpc},withFailureHandler(){return rpc}},{get(target,name){if(name in target)return target[name];return (...args)=>{success(name==='getGrantMaterialCatalog'?{documents:[],grants:[]}:[]);};}});
-  const context={document,window:{addEventListener(){}},google:{script:{run:rpc}},Option:function(text,value){this.text=text;this.value=value},console};
-  vm.createContext(context);vm.runInContext(script,context);await Promise.resolve();
-  let prevented=0;
-  const file=(name,size,lastModified=1)=>({name,size,lastModified});
-  const drop=files=>nodes.get('material-dropzone').handlers.drop({preventDefault(){prevented++},dataTransfer:{files}});
-  drop([file('募集要項.pdf',100),file('空欄様式.docx',200),file('記入済み見本.xlsx',300)]);
-  assert.equal(vm.runInContext('materialQueue.length',context),3);
-  assert.equal(vm.runInContext('materialQueue.map(item=>item.role).join(",")',context),'guidelines,blank,sample');
-  drop([file('追加見本.pdf',400),file('募集要項.pdf',100),file('大きな.pdf',21*1024*1024)]);
-  assert.equal(vm.runInContext('materialQueue.length',context),4);assert.equal(prevented,2);
-  assert(nodes.get('material-upload-status').textContent.includes('選択済み'));
-  assert(nodes.get('material-upload-status').textContent.includes('サイズ'));
+function simpleGuidelinePage(){
+ const html=fs.readFileSync(path.join(app,'GrantSetupView.html'),'utf8'),script=html.match(/<script>([\s\S]*?)<\/script>/)[1],nodes=new Map(),calls=[];
+ const element=tag=>({tagName:tag,value:'',checked:false,disabled:false,hidden:false,children:[],handlers:{},append(...items){this.children.push(...items)},replaceChildren(...items){this.children=items},addEventListener(name,fn){const old=this.handlers[name];this.handlers[name]=old?async e=>{await old(e);await fn(e)}:fn}});
+ const document={getElementById:id=>{if(!nodes.has(id))nodes.set(id,element(id));return nodes.get(id)},createElement:element,querySelectorAll:()=>[...nodes.values()]};
+ const responses={getOpenAiRequirementSettings:{configured:true,model:'test-model'},beginGrantMaterialBatch:{id:'batch'},uploadGrantMaterialFile:true,completeGrantMaterialBatch:true,analyzeRequirementMaterial:{fields:[{id:'company',label:'会社名',type:'text',required:true,enabled:true,help:'法人名を記入',source:'募集要項1頁'}],warnings:['条件を確認']},saveRequirementForm:{id:'draft',revision:1}};
+ const rpc=new Proxy({withSuccessHandler(fn){const request={withFailureHandler(){return new Proxy({}, {get:(_,name)=>(...args)=>{calls.push({name,args});fn(responses[name]);}})}};return request;}},{get:(target,name)=>target[name]});
+ class FileReader{readAsDataURL(){this.result='data:application/pdf;base64,JVBERi0=';this.onload();}}
+ const context={document,window:{addEventListener(){}},google:{script:{run:rpc}},FileReader,crypto:{randomUUID:()=> '11111111-1111-1111-1111-111111111111'},console};vm.createContext(context);vm.runInContext(script,context);
+ return {nodes,calls,html,drop:async files=>nodes.get('guideline-drop').handlers.drop({preventDefault(){},dataTransfer:{files}})};
+}
+test('simple guideline screen accepts only a single PDF and removes mixed-file and history controls',async()=>{
+ const {nodes,drop,html}=simpleGuidelinePage();await drop([{name:'募集要項.pdf',size:100}]);assert.equal(nodes.get('guideline-selected').textContent,'募集要項.pdf');
+ await drop([{name:'見本.docx',size:100}]);assert.match(nodes.get('guideline-status').textContent,/PDF/);
+ await drop([{name:'a.pdf',size:1},{name:'b.pdf',size:1}]);assert.match(nodes.get('guideline-status').textContent,/1件/);
+ await drop([{name:'large.pdf',size:16*1024*1024}]);assert.match(nodes.get('guideline-status').textContent,/15 MB/);
+ assert(!html.includes('material-history'));assert(!html.includes('空欄様式'));assert(!html.includes('記入済み見本'));
+});
+test('simple guideline screen requires consent, analyzes PDF once and saves a draft without publication',async()=>{
+ const {nodes,calls,drop}=simpleGuidelinePage();nodes.get('guideline-title').value='助成金';nodes.get('guideline-year').value='令和8年度';await drop([{name:'要項.pdf',size:100}]);
+ await nodes.get('guideline-form').handlers.submit({preventDefault(){}});assert(!calls.some(c=>c.name==='beginGrantMaterialBatch'));nodes.get('guideline-consent').checked=true;
+ await nodes.get('guideline-form').handlers.submit({preventDefault(){}});assert.equal(calls.filter(c=>c.name==='analyzeRequirementMaterial').length,1);assert.equal(calls.find(c=>c.name==='beginGrantMaterialBatch').args[0].files[0].role,'guidelines');assert.equal(nodes.get('guideline-items').children.length,1);assert.equal(nodes.get('guideline-result').hidden,false);
+ await nodes.get('guideline-save').onclick();const saved=calls.find(c=>c.name==='saveRequirementForm').args[0];assert.equal(saved.title,'助成金');assert.equal(saved.batchIds[0],'batch');assert(!calls.some(c=>c.name==='publishRequirementForm'));assert.equal(nodes.get('guideline-file').disabled,false);
+ const admin=fs.readFileSync(path.join(app,'GrantAdmin.html'),'utf8');assert(!admin.includes('各システムを単独で開く'));assert(!admin.includes("createHtmlOutputFromFile('RequirementEditor')"));
 });
 
 test('material removal keeps original and indices; append retries do not duplicate slots',()=>{
@@ -105,3 +105,4 @@ test('material removal keeps original and indices; append retries do not duplica
  assert.equal(ctx.appendGrantMaterialFiles(data).offset,1);assert.equal(ctx.appendGrantMaterialFiles(data).offset,1);assert.equal(ctx.materialBatch_(batchId).manifest.files.length,2);
  upload(ctx,1);ctx.completeGrantMaterialBatch(batchId);const visible=ctx.listGrantMaterialBatches()[0].files;assert.equal(visible.length,1);assert.equal(visible[0].index,1);assert.throws(()=>upload(ctx,0));
 });
+
