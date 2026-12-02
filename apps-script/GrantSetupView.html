@@ -15,10 +15,10 @@
 
 </section>
 <details style="margin:16px 0"><summary>保存した項目を読み込む</summary><select id="guideline-saved"></select><button id="guideline-load" type="button">読み込む</button></details>
-<section id="guideline-result" hidden><h2>必要項目の作成</h2><div role="tablist" aria-label="項目の区分" style="display:flex;gap:8px;margin:12px 0"><button id="guideline-tab-application" type="button" role="tab" aria-controls="guideline-items" aria-selected="true">申請項目</button><button id="guideline-tab-results" type="button" role="tab" aria-controls="guideline-items" aria-selected="false">実績報告</button></div><p id="guideline-stage-note"></p><p id="guideline-count"></p><div id="guideline-items" role="tabpanel"></div><button id="guideline-add" type="button">項目を追加</button>
+<section id="guideline-result" hidden><h2>必要項目の作成</h2><div role="tablist" aria-label="項目の区分" style="display:flex;gap:8px;margin:12px 0"><button id="guideline-tab-application" type="button" role="tab" aria-controls="guideline-items" aria-selected="true">申請項目</button><button id="guideline-tab-results" type="button" role="tab" aria-controls="guideline-items" aria-selected="false">実績報告</button></div><p id="guideline-stage-note"></p><p id="guideline-count"></p><div id="guideline-items" role="tabpanel"></div><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button id="guideline-add" type="button">項目を追加</button><button id="guideline-save" type="button">項目を保存</button></div>
 <p id="guideline-warnings" style="white-space:pre-wrap"></p>
 <p>募集要項に記載のない詳細は、別途確認が必要です。この一覧は申請者へ自動公開されません。</p>
-<button id="guideline-save" type="button">項目を保存</button> <button id="guideline-create" type="button">項目作成（申請フォームを作成）</button><section id="guideline-inline-preview" hidden><h3 id="guideline-created-title">作成した入力項目</h3><p>入力欄をこの画面内に表示しています。ここで試しに入力した内容や添付ファイルは保存・送信されません。</p><div id="guideline-preview" hidden></div></section><p>「項目作成」で下書きの申請フォームを作成します。申請者への公開は行いません。</p><p id="guideline-save-status" role="status"></p></section>
+<button id="guideline-create" type="button">項目作成（申請フォームを作成）</button><section id="guideline-inline-preview" hidden><h3 id="guideline-created-title">作成した入力項目</h3><p>入力欄をこの画面内に表示しています。ここで試しに入力した内容や添付ファイルは保存・送信されません。</p><div id="guideline-preview" hidden></div></section><p>「項目作成」で下書きの申請フォームを作成します。申請者への公開は行いません。</p><p id="guideline-save-status" role="status"></p></section>
 <script>
 (()=>{
 const el=id=>document.getElementById(id),rpc=(name,...args)=>new Promise((ok,no)=>google.script.run.withSuccessHandler(ok).withFailureHandler(no)[name](...args));
