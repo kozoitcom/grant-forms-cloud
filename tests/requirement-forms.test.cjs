@@ -122,3 +122,9 @@ test('reviewed FY2026 workation corporate profile returns exactly ten applicatio
  assert.equal(application.length,10);assert.deepEqual(Array.from(application,f=>f.id),['document_applicationForm','document_officeList','document_pledge','document_employmentInsurance','document_employmentContract','document_workRules','document_teleworkRules','document_companyGuide','document_registry','document_taxCertificate']);assert(application.every(f=>f.type==='file'));assert(!application.some(f=>/個人|委任状|水道|所在地確認/.test(f.label)));assert.equal(application[4].required,false);assert.equal(application[5].required,false);assert.equal(application[6].required,false);assert.equal(reports.length,7);assert(reports.some(f=>f.id==='document_resultsOfficeList'));assert(!reports.some(f=>f.id==='document_applicationForm'));assert(!result.fields.some(f=>f.id==='bankAccount'));
  const other=ctx.guidelineFieldsFromText_('別の助成金の募集要項です。申請書には企業名と住所を記載してください。説明を確認してください。');assert(other.fields.some(f=>f.id==='company'));assert(other.fields.filter(f=>f.type==='file').length<10);
 });
+
+
+test('inline preview authorizes administrators, preserves stage and never renders an invitation',()=>{
+ const {ctx,setAdmin}=harness();let params;ctx.requirementPage_=input=>{params=input;return {getContent:()=>'<html>rendered preview</html>'}};
+ const result=ctx.getRequirementInlinePreview({grant:'schema:'+id,stage:'results'});assert.equal(result.html,'<html>rendered preview</html>');assert.equal(params.stage,'results');assert.equal(params.preview,'1');assert(!params.invite);assert.throws(()=>ctx.getRequirementInlinePreview({grant:'schema:'+id,stage:'invalid'}));setAdmin(false);assert.throws(()=>ctx.getRequirementInlinePreview({grant:'schema:'+id,stage:'results'}),/admin/);
+});

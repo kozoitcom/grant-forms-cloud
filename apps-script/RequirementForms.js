@@ -348,3 +348,9 @@ function workationCorporateGuidelineFields_(text){
  }
  return {fields:requirementFields_(fields),warnings:['申請項目は、管理者指定の法人向け10書類に限定しています。個人事業主用・委任状・所在地確認資料は除外済みです。','「該当時」の書類は、会社の状況に合わせて必須設定を確認してください。','有料AI APIは使用していません。奨励額確定後の請求書・振込先口座は、この申請書類一覧に含めません。']};
 }
+
+/** Render the exact read-only applicant preview for a sandboxed inline frame. */
+function getRequirementInlinePreview(input){
+ requireGrantAdmin_();const grant=String(input?.grant||''),stage=String(input?.stage||'application');if(!/^schema:[a-f0-9-]{36}$/.test(grant)||!['application','results'].includes(stage))throw Error('保存した項目と区分を選択してください。');
+ const html=requirementPage_({grant,stage,preview:'1'}).getContent();return {html,stage};
+}
