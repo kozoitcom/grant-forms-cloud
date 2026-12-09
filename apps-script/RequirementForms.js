@@ -17,13 +17,13 @@ function requirementFields_(fields) {
   const ids=new Set();
   const result=fields.map(f=>{
     const id=String(f.id||''),label=String(f.label||'').trim(),type=String(f.type||'text');
-    if(!/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(id)||ids.has(id)||!label||label.length>160||!['text','textarea','number','date','email','select','checkbox','file','file_word','file_excel'].includes(type))throw new Error('項目ID・項目名・入力形式を確認してください。');
+    if(!/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(id)||ids.has(id)||!label||label.length>160||!['text','textarea','number','date','email','select','checkbox','office_list','file','file_word','file_excel'].includes(type))throw new Error('項目ID・項目名・入力形式を確認してください。');
     ids.add(id);
     const options=Array.isArray(f.options)?f.options.map(String):[];
     if(options.length>100||options.some(x=>!x||x.length>180)||new Set(options).size!==options.length||(type==='select'&&!options.length))throw new Error('選択肢を重複なく入力してください。');
     const condition=f.condition?{field:String(f.condition.field||''),equals:String(f.condition.equals??'')}:null;
     const stages=f.stages===undefined?['application']:f.stages;if(!Array.isArray(stages)||stages.some(s=>!['application','implementation','results'].includes(s)))throw new Error('申請・取組・実績の選択を確認してください。');
-    return {id,label,type,options,stages:f.removed?[]:[...new Set(stages)],removed:f.removed===true,required:!!f.required,enabled:!f.removed&&f.enabled!==false,help:String(f.help||'').slice(0,1000),source:String(f.source||'').slice(0,1000),target:String(f.target||'').slice(0,1000),alternativeTo:String(f.alternativeTo||''),allowNotApplicable:f.allowNotApplicable===true,documentChoiceFor:String(f.documentChoiceFor||''),condition};
+    return {id,label,type,options,stages:f.removed?[]:[...new Set(stages)],removed:f.removed===true,required:!!f.required,enabled:!f.removed&&f.enabled!==false,help:String(f.help||'').slice(0,1000),source:String(f.source||'').slice(0,1000),target:String(f.target||'').slice(0,1000),officeMaxRows:f.type==='office_list'?Math.min(20,Math.max(1,Number(f.officeMaxRows)||20)):undefined,alternativeTo:String(f.alternativeTo||''),allowNotApplicable:f.allowNotApplicable===true,documentChoiceFor:String(f.documentChoiceFor||''),condition};
   });
   for(const f of result)if(f.condition&&(!ids.has(f.condition.field)||f.condition.field===f.id||result.find(x=>x.id===f.condition.field)?.condition))throw new Error('表示条件は条件を持たない別の項目を指定してください。');
   for(const f of result)if(f.condition&&['file','file_word','file_excel'].includes(f.type)&&!f.removed&&f.enabled){
@@ -96,7 +96,8 @@ function getRequirementApplicantState(token){
 }
 function requirementAnswers_(fields,raw){
   const out={},active=f=>f.enabled&&(!f.condition||String(raw[f.condition.field]??'')===f.condition.equals);
-  for(const f of fields){if(!active(f)||['file','file_word','file_excel'].includes(f.type))continue;const v=String(raw[f.id]??'').trim();if(v.length>4000)throw new Error(f.label+'が長すぎます。');
+  for(const f of fields){if(!active(f)||['file','file_word','file_excel'].includes(f.type))continue;const v=String(raw[f.id]??'').trim();if(v.length>(f.type==='office_list'?20000:4000))throw new Error(f.label+'が長すぎます。');
+    if(f.type==='office_list'){out[f.id]=validateOfficeList_(v,f);continue;}
     if(f.required&&!v)throw new Error(f.label+'を入力してください。');
     if(v&&f.type==='number'&&!Number.isFinite(Number(v)))throw new Error(f.label+'を数値で入力してください。');
     if(v&&f.type==='date'&&(!/^\d{4}-\d{2}-\d{2}$/.test(v)||isNaN(Date.parse(v))||new Date(v).toISOString().slice(0,10)!==v))throw new Error(f.label+'の日付を確認してください。');
@@ -111,7 +112,7 @@ function saveRequirementAnswerDraft(input){
   if(!invite.grant.startsWith('schema:'))throw new Error('このリンクは編集できません。');
   const snapshot=resolveRequirementSnapshot_(invite);
   if(snapshot.revision!==Number(input.revision))throw new Error('項目が更新されました。画面を再読み込みしてください。入力済みの保存内容は引き継ぎます。');
-  const answers={};for(const f of snapshot.fields){if(['file','file_word','file_excel'].includes(f.type))continue;const v=String(input.answers?.[f.id]??'');if(v.length>4000)throw new Error('入力内容が長すぎます。');answers[f.id]=v;}
+  const answers={};for(const f of snapshot.fields){if(['file','file_word','file_excel'].includes(f.type))continue;const v=String(input.answers?.[f.id]??'');if(v.length>(f.type==='office_list'?20000:4000))throw new Error('入力内容が長すぎます。');answers[f.id]=v;}
   const lock=LockService.getScriptLock();lock.waitLock(20000);
   try{const latest=readGrantInvitation_(token);if(resolveRequirementSnapshot_(latest).revision!==snapshot.revision)throw new Error('項目が更新されました。再読み込みしてください。');
     const file=latest.answerDraftId?DriveApp.getFileById(latest.answerDraftId):null;
@@ -414,7 +415,7 @@ function saveRequirementFormDraft(form){
  if(!invite.grant.startsWith('schema:'))throw Error('入力リンクを確認してください。');const snapshot=resolveRequirementSnapshot_(invite);
  if(snapshot.revision!==Number(form.revision))throw Error('項目が更新されています。入力内容を控えてから再読み込みしてください。');
  let raw;try{raw=JSON.parse(form.answersJson);}catch(_){throw Error('入力内容を確認してください。');}
- const answers={};for(const f of snapshot.fields){if(['file','file_word','file_excel'].includes(f.type))continue;const value=String(raw?.[f.id]??'');if(value.length>4000)throw Error(f.label+'が長すぎます。');answers[f.id]=value;}
+ const answers={};for(const f of snapshot.fields){if(['file','file_word','file_excel'].includes(f.type))continue;const value=String(raw?.[f.id]??'');if(value.length>(f.type==='office_list'?20000:4000))throw Error(f.label+'が長すぎます。');answers[f.id]=value;}
  const lock=LockService.getScriptLock();lock.waitLock(20000);const created=[];let rollbackFile=null,rollbackText='',committed=false;
  try{
  const latest=readGrantInvitation_(token);if(resolveRequirementSnapshot_(latest).revision!==snapshot.revision)throw Error('項目が更新されています。再読み込みしてください。');
@@ -543,7 +544,7 @@ function ensureRequirementSpreadsheet_(invite,snapshot,parent,answers){
  else{book=SpreadsheetApp.create(invite.company+' - '+snapshot.title+' - 入力内容');invite.answerSpreadsheetId=book.getId();DriveApp.getFileById(book.getId()).moveTo(parent);}
  const sheet=book.getSheets()[0],fields=snapshot.fields.filter(f=>!f.documentChoiceFor&&f.enabled!==false&&!f.removed&&!['file','file_word','file_excel'].includes(f.type));
  if(answers===undefined&&sheet.getLastRow()>1)return book.getUrl();
- const labels=fields.map(f=>String(f.label)),values=fields.map(f=>{const value=answers?.[f.id];return value===undefined||value===null?'':String(value);});
+ const labels=fields.map(f=>String(f.label)),values=fields.map(f=>{const value=answers?.[f.id];if(f.type==='office_list'&&value){try{return JSON.parse(value).map(r=>r.name+' ／ '+r.address+' ／ '+r.workers+'人').join('\n');}catch(_){return String(value);}}return value===undefined||value===null?'':String(value);});
  const literal=value=>/^[-=+@]/.test(value)?"'"+value:value;
  const width=Math.max(1,fields.length);if(sheet.getMaxColumns()<width)sheet.insertColumnsAfter(sheet.getMaxColumns(),width-sheet.getMaxColumns());
  sheet.clearContents();sheet.getRange(1,1,2,width).setNumberFormat('@').setValues(fields.length?[labels.map(literal),values.map(literal)]:[['記入項目なし'],['']]);sheet.setFrozenRows(1);
@@ -588,5 +589,12 @@ function prepareDocumentAlternatives_(input){
  const grouped=new Set([...groups.values()].flat().map(f=>f.id)),ordered=fields.filter(f=>!isDoc(f));
  for(const f of fields.filter(isDoc)){if(groups.has(f.id)){ordered.push(choices.find(c=>c.documentChoiceFor===f.id),...groups.get(f.id));}else if(!grouped.has(f.id))ordered.push(f);}
  return ordered;
+}
+
+
+function validateOfficeList_(value,field){
+ let rows;try{rows=JSON.parse(value||'[]');}catch(_){throw Error(field.label+'の事業所一覧を確認してください。');}
+ if(!Array.isArray(rows)||rows.length>(field.officeMaxRows||20)||field.required&&!rows.length)throw Error(field.label+'の事業所を1件以上、'+(field.officeMaxRows||20)+'件以内で入力してください。');
+ return JSON.stringify(rows.map(row=>{if(!row||typeof row!=='object')throw Error(field.label+'の入力を確認してください。');const name=String(row.name||'').trim(),address=String(row.address||'').trim(),workers=String(row.workers??'').trim();if(!name||name.length>200||!address||address.length>500||!/^\d+$/.test(workers)||Number(workers)>999999)throw Error(field.label+'：事業所名・所在地・0以上の整数の労働者数を入力してください。');return {name,address,workers:Number(workers)};}));
 }
 

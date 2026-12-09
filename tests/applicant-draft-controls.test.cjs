@@ -40,3 +40,13 @@ test('saved company values become local suggestions and can be cleared without c
  assert.equal(p.ctx.historyFieldKey({type:'text',label:'企業名'}),'company');
  p.get('clear-input-history').onclick();assert.equal(p.get('history_company').children.length,0);assert.equal(input.value,'会社A');
 });
+test('office rows restore, add, total, remove and serialize into manual drafts',()=>{
+ const saved=JSON.stringify([{name:'東京支店',address:'東京都',workers:3}]),p=page(false,{fields:[{id:'office',label:'都内事業所',type:'office_list',enabled:true,officeMaxRows:20}]},{values:{office:saved}});
+ const row=p.get('fields').children[0],hidden=row.children[1],rows=row.children[3],add=row.children[4],total=row.children[5];
+ assert.equal(rows.children.length,1);assert.equal(total.textContent,'労働者数の合計：3人');
+ add.onclick();assert.equal(JSON.parse(hidden.value).length,2);
+ const second=rows.children[1];for(const [index,value]of [[1,'第二支店'],[2,'大阪府'],[3,'5']]){const input=second.children[index].children[1];input.value=value;input.events.input();}
+ assert.equal(total.textContent,'労働者数の合計：8人');
+ p.get('save-draft-top').onclick();assert.equal(JSON.parse(JSON.parse(p.get('answers').elements.answersJson.value).office).length,2);
+ rows.children[0].children[4].onclick();assert.equal(total.textContent,'労働者数の合計：5人');
+});

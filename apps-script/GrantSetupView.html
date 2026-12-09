@@ -17,7 +17,7 @@
 </section>
 
 <section id="template-section"><h2>② 空欄のWord・Excel様式をまとめて登録</h2><p>先に募集要項から一覧を作成するか、保存した項目を読み込んでください。会社情報は申請者が毎回入力します。</p><div id="template-drop" style="padding:20px;border:2px dashed #136960"><label>空欄様式（.docx・.xlsx、各15 MB以内、合計50 MB以内）<input id="template-files" type="file" accept=".docx,.xlsx" multiple></label><p>ここへまとめてドロップできます。有料AI APIは使いません。</p></div><div id="template-queue"></div><button id="template-analyze" type="button">記入項目の候補を取得</button><p id="template-status" role="status" style="white-space:pre-wrap"></p><div id="template-candidates"></div><button id="template-apply" type="button" hidden>選択した記入項目をフォームへ追加</button><p>文字の項目名を照合します。画像・図形や未知の項目は抽出できない場合があります。候補を確認し、不足は手動で追加してください。</p></section>
-<section id="guideline-result" hidden><h2>③ 記入項目・必要書類を整理</h2><div role="tablist" aria-label="項目の区分" style="display:flex;gap:8px;margin:12px 0"><button id="guideline-tab-application" type="button" role="tab" aria-controls="guideline-items" aria-selected="true">申請項目</button><button id="guideline-tab-results" type="button" role="tab" aria-controls="guideline-items" aria-selected="false">実績報告</button></div><p id="guideline-stage-note"></p><p id="guideline-count"></p><div id="guideline-items" role="tabpanel"></div><footer id="guideline-input-actions" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button id="guideline-add" type="button">項目を追加</button><button id="guideline-save" type="button">項目を保存</button></footer><footer id="guideline-document-actions" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button id="guideline-document-add" type="button">項目を追加</button><button id="guideline-document-save" type="button">項目を保存</button></footer>
+<section id="guideline-result" hidden><h2>③ 記入項目・必要書類を整理</h2><div role="tablist" aria-label="項目の区分" style="display:flex;gap:8px;margin:12px 0"><button id="guideline-tab-application" type="button" role="tab" aria-controls="guideline-items" aria-selected="true">申請項目</button><button id="guideline-tab-results" type="button" role="tab" aria-controls="guideline-items" aria-selected="false">実績報告</button></div><p id="guideline-stage-note"></p><p id="guideline-count"></p><div id="guideline-items" role="tabpanel"></div><footer id="guideline-input-actions" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button id="guideline-add" type="button">項目を追加</button><button id="guideline-office-add" type="button">事業所一覧を追加</button><button id="guideline-save" type="button">項目を保存</button></footer><footer id="guideline-document-actions" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button id="guideline-document-add" type="button">項目を追加</button><button id="guideline-document-save" type="button">項目を保存</button></footer>
 <p id="guideline-warnings" style="white-space:pre-wrap"></p>
 <p>募集要項に記載のない詳細は、別途確認が必要です。この一覧は申請者へ自動公開されません。</p>
 <button id="guideline-create" type="button">項目作成（申請フォームを作成）</button><section id="guideline-inline-preview" hidden><h3 id="guideline-created-title">作成した入力項目</h3><p>入力欄をこの画面内に表示しています。ここで試しに入力した内容や添付ファイルは保存・送信されません。</p><div id="guideline-preview" hidden></div></section><section id="guideline-delivery"><h3>申請者への案内・提出データの保存先</h3>
@@ -85,7 +85,7 @@ function show(data){
  const remove=document.createElement('button');remove.type='button';remove.textContent='削除';remove.style.background='#a52b36';remove.onclick=()=>{if(busy)return;if((f.stages||['application']).filter(s=>s!==activeStage).length){f.stages=(f.stages||['application']).filter(s=>s!==activeStage);}else if(saved?.published?.fields.some(old=>old.id===f.id)){f.removed=true;f.enabled=false;f.stages=[];}else data.fields.splice(i,1);edited();show(data);};actions.append(remove);
  for(const [stage,title]of [['application','申請項目'],['results','実績報告']]){const box=document.createElement('input');box.type='checkbox';box.style.width='auto';box.checked=(f.stages||['application']).includes(stage);box.onchange=()=>{if(busy)return;const stages=new Set(f.stages||['application']);if(box.checked)stages.add(stage);else stages.delete(stage);if(!stages.size){box.checked=true;return;}f.stages=[...stages];edited();show(data);};addControl(settings,title,box);}
  const name=document.createElement('input');name.value=f.label;name.maxLength=160;name.oninput=()=>{f.label=name.value;summary.textContent=(data.fields.filter(belongs).indexOf(f)+1)+'. '+name.value;edited();};addControl(details,'項目名',name);
- const type=document.createElement('select');for(const [value,title]of [['text','短い文章'],['textarea','長い文章'],['number','数値'],['date','日付'],['email','メール'],['select','プルダウン'],['checkbox','同意チェック'],['file','提出PDF'],['file_word','提出Word'],['file_excel','提出Excel']])type.add(new Option(title,value));type.value=f.type;type.onchange=()=>{f.type=type.value;edited();show(data);};addControl(details,'入力形式',type);
+ const type=document.createElement('select');for(const [value,title]of [['text','短い文章'],['textarea','長い文章'],['number','数値'],['date','日付'],['email','メール'],['select','プルダウン'],['office_list','事業所一覧（名称・所在地・労働者数）'],['checkbox','同意チェック'],['file','提出PDF'],['file_word','提出Word'],['file_excel','提出Excel']])type.add(new Option(title,value));type.value=f.type;type.onchange=()=>{f.type=type.value;edited();show(data);};addControl(details,'入力形式',type);
  const help=document.createElement('textarea');help.value=f.help||'';help.oninput=()=>{f.help=help.value;edited();};addControl(details,'説明',help);
  const options=document.createElement('textarea');options.value=(f.options||[]).join('\n');options.oninput=()=>{f.options=options.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);edited();};addControl(details,'選択肢（プルダウンの場合、1行に1つ）',options);
  if(isDocument(f))documentConditionEditor(details,f,data,addControl);
@@ -97,6 +97,21 @@ function show(data){
 for(const stage of ['application','results'])el('guideline-tab-'+stage).onclick=()=>{if(busy)return;activeStage=stage;hideInlinePreview();clearDelivery();if(result)show(result);if(saved)loadDelivery();};
 function addField(document){if(busy||!result)return;let id,index=result.fields.length;do{id='custom_'+crypto.randomUUID().replace(/-/g,'')+'_'+index++;}while(result.fields.some(f=>f.id===id));result.fields.push({id,label:document?'追加書類':'追加項目',type:document?'file':'text',enabled:true,required:false,help:'',source:'手動追加',options:[],stages:[activeStage],condition:null,target:''});edited();show(result);}
 el('guideline-add').onclick=()=>addField(false);
+
+el('guideline-office-add').onclick=()=>{
+ if(busy||!result)return;
+ if(result.fields.some(f=>!f.removed&&f.source==='事業所一覧セット'&&(f.stages||[]).includes(activeStage))){el('guideline-save-status').textContent='この区分には事業所一覧が追加されています。一覧内で編集してください。';return;}
+ const prefix='office_'+crypto.randomUUID().replace(/-/g,'').slice(0,20)+'_';
+ const add=(key,label,type,extra={})=>result.fields.push({id:prefix+key,label,type,enabled:true,required:true,help:'',options:[],stages:[activeStage],source:'事業所一覧セット',target:'',condition:null,...extra});
+ add('hq_same','本社機能を持つ事業所は登記上の本店と同じですか？','select',{options:['同じ','異なる']});
+ add('hq','本社機能を持つ事業所','office_list',{officeMaxRows:1,condition:{field:prefix+'hq_same',equals:'異なる'},help:'本店と異なる場合のみ入力してください。'});
+ add('tokyo_exists','その他の都内事業所はありますか？','select',{options:['ない','ある']});
+ add('tokyo','その他の都内事業所','office_list',{officeMaxRows:20,condition:{field:prefix+'tokyo_exists',equals:'ある'},help:'登記上の本店・本社機能を持つ事業所を除いて入力してください。様式の行数を超える場合は別紙の扱いを確認してください。'});
+ add('outside_exists','都外事業所はありますか？','select',{options:['ない','ある']});
+ add('outside','都外事業所','office_list',{officeMaxRows:20,condition:{field:prefix+'outside_exists',equals:'ある'},help:'該当する事業所のみ追加してください。様式の行数を超える場合は別紙の扱いを確認してください。'});
+ edited();show(result);
+};
+
 el('guideline-document-add').onclick=()=>addField(true);
 el('guideline-form').addEventListener('submit',async e=>{e.preventDefault();if(busy)return;
 if(!selected&&!el('guideline-text').value.trim()){el('guideline-status').textContent='募集要項のPDFを選択してください。';return;}
@@ -116,6 +131,20 @@ try{
 async function saveFields(){result.fields=orderedFields(result.fields);if(!result.fields.some(f=>f.enabled!==false&&!f.removed))throw Error('使用する項目を1件以上登録してください。');saved=await rpc('saveRequirementForm',{id:saved?.id||'',revision:saved?.revision||0,title:el('guideline-title').value.trim(),year:el('guideline-year').value.trim(),fields:result.fields,batchIds:[...new Set([...(saved?.batchIds||[]),...(pending?.batch?.id?[pending.batch.id]:[]),...templateBatchIds])]});result.fields=saved.fields||result.fields;show(result);refreshSaved();return saved;}
 el('guideline-save').onclick=async()=>{if(busy||!result)return;setBusy(true);try{await saveFields();el('guideline-save-status').textContent='項目を保存しました。';loadDelivery();}catch(e){el('guideline-save-status').textContent=e.message;}finally{setBusy(false);}};
 el('guideline-document-save').onclick=()=>el('guideline-save').onclick();
+
+function createOfficeList(container,hidden,maxRows,onChange){
+ let rows=[];try{const saved=JSON.parse(hidden.value||'[]');if(Array.isArray(saved))rows=saved.slice(0,maxRows).map(r=>({name:String(r.name||''),address:String(r.address||''),workers:String(r.workers??'')}));}catch(_){}
+ let locked=false;const rowsRoot=document.createElement('div'),total=document.createElement('p'),add=document.createElement('button');add.type='button';add.textContent='＋事業所を追加';container.append(rowsRoot,add,total);
+ function sync(){hidden.value=JSON.stringify(rows);total.textContent='労働者数の合計：'+rows.reduce((n,r)=>n+(/^\d+$/.test(r.workers)?Number(r.workers):0),0)+'人';}
+ function draw(){rowsRoot.replaceChildren();for(const [index,row]of rows.entries()){
+ const group=document.createElement('fieldset'),legend=document.createElement('legend');legend.textContent='事業所 '+(index+1);group.append(legend);
+ for(const [key,title]of [['name','事業所の名称'],['address','所在地'],['workers','労働者数（人）']]){const label=document.createElement('label'),input=document.createElement('input');input.type=key==='workers'?'number':'text';input.value=row[key];input.disabled=locked;input.maxLength=key==='address'?500:200;if(key==='workers'){input.min='0';input.max='999999';input.step='1';}input.addEventListener('input',()=>{row[key]=input.value;sync();onChange();});label.append(title,input);group.append(label);}
+ const remove=document.createElement('button');remove.type='button';remove.textContent='この事業所を削除';remove.disabled=locked;remove.onclick=()=>{if(locked)return;rows.splice(index,1);draw();onChange();};group.append(remove);rowsRoot.append(group);
+ }add.disabled=locked||rows.length>=maxRows;sync();}
+ add.onclick=()=>{if(locked||rows.length>=maxRows)return;rows.push({name:'',address:'',workers:''});draw();onChange();};draw();
+ return {setDisabled(value){if(locked!==value){locked=value;draw();}}};
+}
+
 function renderCreatedFields(definition){
  const root=el('guideline-preview');root.replaceChildren();
  el('guideline-created-title').textContent=(activeStage==='results'?'実績報告':'申請')+'の入力項目';
@@ -128,10 +157,10 @@ function renderCreatedFields(definition){
  const label=document.createElement('label');label.textContent=f.label+(f.required?'（必須）':'');label.htmlFor='created-'+f.id;
  const input=document.createElement(f.type==='textarea'?'textarea':f.type==='select'?'select':'input');input.id='created-'+f.id;
  if(f.type==='select'){input.add(new Option('選択してください',''));for(const option of f.options||[])input.add(new Option(option,option));}
- else if(f.type!=='textarea'){input.type=['file','file_word','file_excel'].includes(f.type)?'file':f.type==='number'?'number':f.type==='date'?'date':f.type==='email'?'email':f.type==='checkbox'?'checkbox':'text';if(f.type==='checkbox')input.style.width='auto';if(input.type==='file')input.accept=f.type==='file_word'?'.docx,.doc':f.type==='file_excel'?'.xlsx,.xls':'.pdf';}
- if(f.type==='textarea')input.rows=4;input.required=!!f.required;row.append(label,input);if(f.help){const help=document.createElement('p');help.textContent=f.help;help.style.cssText='white-space:pre-wrap;font-size:14px;margin-top:8px';row.append(help);}form.append(row);controls.set(f.id,{input,row,field:f});
+ else if(f.type!=='textarea'){input.type=f.type==='office_list'?'hidden':['file','file_word','file_excel'].includes(f.type)?'file':f.type==='number'?'number':f.type==='date'?'date':f.type==='email'?'email':f.type==='checkbox'?'checkbox':'text';if(f.type==='checkbox')input.style.width='auto';if(input.type==='file')input.accept=f.type==='file_word'?'.docx,.doc':f.type==='file_excel'?'.xlsx,.xls':'.pdf';}
+ if(f.type==='textarea')input.rows=4;input.required=!!f.required;row.append(label,input);if(f.help){const help=document.createElement('p');help.textContent=f.help;help.style.cssText='white-space:pre-wrap;font-size:14px;margin-top:8px';row.append(help);}form.append(row);controls.set(f.id,{input,row,field:f});if(f.type==='office_list')controls.get(f.id).office=createOfficeList(row,input,f.officeMaxRows||20,visibility);
  }
- function visibility(){for(const {input,row,field}of controls.values()){const source=field.condition&&controls.get(field.condition.field)?.input;const value=source?.type==='checkbox'?(source.checked?'true':''):source?.value;const visible=!field.condition||String(value??'')===field.condition.equals;row.hidden=!visible;input.disabled=!visible;input.required=visible&&!!field.required;}}
+ function visibility(){for(const {input,row,field,office}of controls.values()){const source=field.condition&&controls.get(field.condition.field)?.input;const value=source?.type==='checkbox'?(source.checked?'true':''):source?.value;const visible=!field.condition||String(value??'')===field.condition.equals;row.hidden=!visible;if(office)office.setDisabled(!visible);input.disabled=!visible;input.required=visible&&!!field.required;}}
  for(const {input}of controls.values()){input.addEventListener('change',visibility);input.addEventListener('input',visibility);}visibility();
  if(!fields.length){const p=document.createElement('p');p.textContent='この区分の項目がありません。「項目を追加」で登録してください。';root.append(p);}
  root.hidden=false;el('guideline-inline-preview').hidden=false;

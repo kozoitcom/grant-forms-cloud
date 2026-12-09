@@ -240,3 +240,13 @@ test('server requires the selected original or replacement document and ignores 
  const invite={company:'会社A',email:'a@example.test',grant:'schema:'+id};ctx.readGrantInvitation_=()=>({...invite});ctx.resolveRequirementSnapshot_=()=>({revision:1,title:'申請',fields});ctx.submittedRequirementRecord_=()=>null;ctx.requirementAvailableDocuments_=()=>({});
  for(const label of ['確認通知書','代替書類'])assert.throws(()=>ctx.submitRequirementApplication({inviteToken:'valid',revision:1,submissionVersion:0,answersJson:JSON.stringify({company:'会社A',[choice.id]:label})}),new RegExp(label+'を添付してください'));
 });
+test('office lists validate complete rows, integer workers and conditionally required presence',()=>{
+ const {ctx}=harness(),f=field({id:'offices',label:'都内事業所',type:'office_list',officeMaxRows:20});
+ const rows=[{name:'東京支店',address:'東京都江東区',workers:'0'},{name:'営業所',address:'東京都中央区',workers:'12'}];
+ const fields=ctx.requirementFields_([f]);assert.equal(fields[0].type,'office_list');
+ const saved=JSON.parse(ctx.requirementAnswers_(fields,{offices:JSON.stringify(rows)}).offices);assert.equal(saved[0].workers,0);assert.equal(saved[1].workers,12);
+ for(const value of ['[]','{}',JSON.stringify([{name:'',address:'住所',workers:1}]),JSON.stringify([{name:'支店',address:'住所',workers:-1}]),JSON.stringify([{name:'支店',address:'住所',workers:1.5}])])assert.throws(()=>ctx.requirementAnswers_(fields,{offices:value}));
+ assert.throws(()=>ctx.validateOfficeList_(JSON.stringify(rows),{...f,officeMaxRows:1}));
+ const condition=ctx.requirementFields_([field({id:'exists',type:'select',options:['ある','ない']}),{...f,condition:{field:'exists',equals:'ある'}}]);
+ assert.equal(ctx.requirementAnswers_(condition,{exists:'ない'}).offices,undefined);
+});
