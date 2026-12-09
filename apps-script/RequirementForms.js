@@ -25,6 +25,11 @@ function requirementFields_(fields) {
     return {id,label,type,options,stages:f.removed?[]:[...new Set(stages)],removed:f.removed===true,required:!!f.required,enabled:!f.removed&&f.enabled!==false,help:String(f.help||'').slice(0,1000),source:String(f.source||'').slice(0,1000),target:String(f.target||'').slice(0,1000),condition};
   });
   for(const f of result)if(f.condition&&(!ids.has(f.condition.field)||f.condition.field===f.id||result.find(x=>x.id===f.condition.field)?.condition))throw new Error('表示条件は条件を持たない別の項目を指定してください。');
+  for(const f of result)if(f.condition&&['file','file_word','file_excel'].includes(f.type)&&!f.removed&&f.enabled){
+   const source=result.find(x=>x.id===f.condition.field);
+   if(!source||source.removed||!source.enabled||['file','file_word','file_excel'].includes(source.type)||!f.stages.every(stage=>source.stages.includes(stage)))throw Error(f.label+'：表示条件には同じ区分の有効な記入項目を選択してください。');
+   if(source.type==='select'&&!source.options.includes(f.condition.equals)||source.type==='checkbox'&&!['true',''].includes(f.condition.equals)||!['select','checkbox'].includes(source.type)&&!f.condition.equals)throw Error(f.label+'：表示する回答を確認してください。');
+  }
   return result;
 }
 function listRequirementForms(){requireGrantAdmin_();const root=requirementStore_(false),out=[];if(!root)return out;const fs=root.getFiles();while(fs.hasNext()){const f=fs.next();if(!/^[a-f0-9-]{36}\.json$/.test(f.getName()))continue;const d=JSON.parse(f.getBlob().getDataAsString('UTF-8'));if(d.deletedAt)continue;out.push({id:d.id,title:d.title,year:d.year,revision:d.revision,published:!!d.published,batchIds:d.batchIds});}return out;}

@@ -47,6 +47,25 @@ function edited(){hideInlinePreview();el('guideline-save-status').textContent='�
 const isDocument=f=>['file','file_word','file_excel'].includes(f.type);
 const orderedFields=fields=>[...fields.filter(f=>!isDocument(f)),...fields.filter(isDocument)];
 function belongs(f){return !f.removed&&(f.stages||['application']).includes(activeStage);}
+
+function documentConditionEditor(root,field,data,addControl){
+ const box=document.createElement('fieldset'),legend=document.createElement('legend');legend.textContent='表示・提出の条件';box.append(legend);root.append(box);
+ const mode=document.createElement('select');mode.add(new Option('常に表示','always'));mode.add(new Option('回答に応じて表示','conditional'));mode.value=field.condition?'conditional':'always';addControl(box,'表示方法',mode);
+ mode.onchange=()=>{if(busy)return;field.condition=mode.value==='conditional'?{field:'',equals:''}:null;edited();show(data);};
+ const note=document.createElement('p');note.textContent='「必須」にチェックすると、この書類が表示される場合だけ添付が必須になります。例：確認通知書は「はい」、代替書類は同じ質問の「いいえ」で表示。';box.append(note);
+ const create=document.createElement('button');create.type='button';create.textContent='提出可否の質問を追加';create.onclick=()=>{if(busy)return;let id,index=data.fields.length;do{id='question_'+crypto.randomUUID().replace(/-/g,'')+'_'+index++;}while(data.fields.some(f=>f.id===id));data.fields.push({id,label:field.label.slice(0,145)+'を提出できますか？',type:'select',options:['はい','いいえ','対象外'],required:true,enabled:true,stages:[...(field.stages||['application'])],help:'提出できる場合は「はい」、代替書類を提出する場合は「いいえ」、対象者がいない場合は「対象外」を選択してください。',source:'手動追加',target:'',condition:null});field.condition={field:id,equals:'はい'};edited();show(data);};box.append(create);
+ if(!field.condition)return;
+ const source=document.createElement('select');source.add(new Option('判定する項目を選択',''));
+ const eligible=data.fields.filter(f=>f.id!==field.id&&!isDocument(f)&&!f.condition&&!f.removed&&f.enabled!==false&&(field.stages||['application']).every(stage=>(f.stages||['application']).includes(stage)));
+ for(const candidate of eligible)source.add(new Option(candidate.label,candidate.id));source.value=field.condition.field;addControl(box,'判定する項目（申請者への質問）',source);
+ source.onchange=()=>{if(busy)return;const chosen=eligible.find(f=>f.id===source.value);field.condition={field:source.value,equals:chosen?.type==='select'?(chosen.options||[])[0]||'':chosen?.type==='checkbox'?'true':''};edited();show(data);};
+ const chosen=eligible.find(f=>f.id===field.condition.field),equals=document.createElement(chosen&&['select','checkbox'].includes(chosen.type)?'select':'input');
+ if(chosen?.type==='select')for(const value of chosen.options||[])equals.add(new Option(value,value));
+ if(chosen?.type==='checkbox'){equals.add(new Option('チェックあり','true'));equals.add(new Option('チェックなし',''));}
+ equals.value=field.condition.equals;equals.onchange=()=>{if(busy)return;field.condition.equals=equals.value;edited();};equals.oninput=equals.onchange;addControl(box,'この回答と一致した場合に表示',equals);
+ if(!chosen){const warning=document.createElement('p');warning.textContent='有効な判定項目を選んでください。判定項目は、同じ区分で使用する項目から選択できます。';box.append(warning);}
+}
+
 function show(data){
  data.fields=orderedFields(data.fields);const list=el('guideline-items'),inputActions=el('guideline-input-actions'),documentActions=el('guideline-document-actions');list.replaceChildren();let count=0,lastGroup='記入項目';const inputHeading=document.createElement('h3');inputHeading.textContent='記入項目';list.append(inputHeading);
  const addControl=(parent,title,control)=>{const label=document.createElement('label');label.append(title,control);parent.append(label);};
@@ -63,6 +82,7 @@ function show(data){
  const type=document.createElement('select');for(const [value,title]of [['text','短い文章'],['textarea','長い文章'],['number','数値'],['date','日付'],['email','メール'],['select','プルダウン'],['checkbox','同意チェック'],['file','提出PDF'],['file_word','提出Word'],['file_excel','提出Excel']])type.add(new Option(title,value));type.value=f.type;type.onchange=()=>{f.type=type.value;edited();show(data);};addControl(details,'入力形式',type);
  const help=document.createElement('textarea');help.value=f.help||'';help.oninput=()=>{f.help=help.value;edited();};addControl(details,'説明',help);
  const options=document.createElement('textarea');options.value=(f.options||[]).join('\n');options.oninput=()=>{f.options=options.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);edited();};addControl(details,'選択肢（プルダウンの場合、1行に1つ）',options);
+ if(isDocument(f))documentConditionEditor(details,f,data,addControl);
  const source=document.createElement('p');source.textContent=f.source||'';details.append(source);row.append(actions,details);list.append(row);
  }
  if(lastGroup!=='必要書類'){list.append(inputActions);const heading=document.createElement('h3');heading.textContent='必要書類';list.append(heading);}list.append(documentActions);

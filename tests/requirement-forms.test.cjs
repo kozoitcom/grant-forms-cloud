@@ -209,3 +209,11 @@ test('answer workbook uses two rows, preserves identity and updates raw values i
  ctx.ensureRequirementSpreadsheet_(invite,snapshot,parent);assert.equal(rows[1][1],'09001234567');
  ctx.ensureRequirementSpreadsheet_(invite,snapshot,parent,{company:'更新会社',phone:''});assert.equal(rows[1][0],'更新会社');assert.equal(rows[1][1],'');assert.equal(moved,4);
 });
+test('document conditions require available questions and valid answers in the same stage',()=>{
+ const {ctx}=harness(),question=field({id:'available',type:'select',options:['はい','いいえ','対象外'],stages:['application']});
+ const doc=field({id:'notice',type:'file',stages:['application'],condition:{field:'available',equals:'はい'}});
+ const alternative={...doc,id:'contract',condition:{field:'available',equals:'いいえ'}};
+ assert.equal(ctx.requirementFields_([question,doc,alternative]).length,3);
+ for(const changed of [{...question,enabled:false},{...question,stages:['results']},{...question,type:'file',options:[]}])assert.throws(()=>ctx.requirementFields_([changed,doc]));
+ assert.throws(()=>ctx.requirementFields_([question,{...doc,condition:{field:'available',equals:'不明'}}]));
+});
