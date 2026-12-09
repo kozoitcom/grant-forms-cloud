@@ -170,7 +170,7 @@ test('input fields precede documents and can be reordered and deleted before for
  const {nodes,calls,drop}=simpleGuidelinePage({analyzeGuidelineWithoutPaidAi:{fields}});
  nodes.get('guideline-title').value='助成金';nodes.get('guideline-year').value='R8';await drop([{name:'要項.pdf',size:100}]);await nodes.get('guideline-form').handlers.submit({preventDefault(){}});
  const root=nodes.get('guideline-items'),rows=()=>itemRows(root),click=(index,title)=>rows()[index].children[0].children.find(b=>b.textContent===title).onclick();
- assert.equal(root.children[0].textContent,'記入項目');assert.equal(root.children[3].textContent,'必要書類');
+ assert.equal(root.children[0].textContent,'記入項目');assert.equal(root.children[4].textContent,'必要書類');
  click(1,'↑');assert(rows()[0].children[1].children[0].textContent.includes('住所'));
  click(2,'↑');assert(rows()[2].children[1].children[0].textContent.includes('書類'));
  click(1,'削除');await nodes.get('guideline-create').onclick();
@@ -189,4 +189,13 @@ test('saved definitions are at the top and answer spreadsheet URL is above setti
  const {html}=simpleGuidelinePage();assert(html.startsWith('<section'));assert(!html.includes('<summary>保存した項目を読み込む</summary>'));assert(html.indexOf('保存した項目を読み込む')<html.indexOf('<h2>募集要項'));
  assert(html.indexOf('id="delivery-sheet-url"')<html.indexOf('設定を保存・会社別リンク'));
  assert(html.includes('1行目に記入項目名、2行目'));
+});
+
+test('each section has add and save actions below its rows including an empty section',async()=>{
+ const {nodes,calls,drop}=simpleGuidelinePage();
+ nodes.get('guideline-title').value='助成金';nodes.get('guideline-year').value='R8';await drop([{name:'要項.pdf',size:100}]);await nodes.get('guideline-form').handlers.submit({preventDefault(){}});
+ const root=nodes.get('guideline-items');assert.equal(root.children[2],nodes.get('guideline-input-actions'));assert.equal(root.children.at(-1),nodes.get('guideline-document-actions'));
+ nodes.get('guideline-document-add').onclick();await nodes.get('guideline-document-save').onclick();
+ const fields=calls.find(c=>c.name==='saveRequirementForm').args[0].fields;assert.equal(fields[0].type,'text');assert.equal(fields[1].type,'file');
+ assert.equal(root.children.at(-1),nodes.get('guideline-document-actions'));
 });

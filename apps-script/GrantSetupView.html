@@ -17,7 +17,7 @@
 </section>
 
 <section id="template-section"><h2>② 空欄のWord・Excel様式をまとめて登録</h2><p>先に募集要項から一覧を作成するか、保存した項目を読み込んでください。会社情報は申請者が毎回入力します。</p><div id="template-drop" style="padding:20px;border:2px dashed #136960"><label>空欄様式（.docx・.xlsx、各15 MB以内、合計50 MB以内）<input id="template-files" type="file" accept=".docx,.xlsx" multiple></label><p>ここへまとめてドロップできます。有料AI APIは使いません。</p></div><div id="template-queue"></div><button id="template-analyze" type="button">記入項目の候補を取得</button><p id="template-status" role="status" style="white-space:pre-wrap"></p><div id="template-candidates"></div><button id="template-apply" type="button" hidden>選択した記入項目をフォームへ追加</button><p>文字の項目名を照合します。画像・図形や未知の項目は抽出できない場合があります。候補を確認し、不足は手動で追加してください。</p></section>
-<section id="guideline-result" hidden><h2>③ 記入項目・必要書類を整理</h2><div role="tablist" aria-label="項目の区分" style="display:flex;gap:8px;margin:12px 0"><button id="guideline-tab-application" type="button" role="tab" aria-controls="guideline-items" aria-selected="true">申請項目</button><button id="guideline-tab-results" type="button" role="tab" aria-controls="guideline-items" aria-selected="false">実績報告</button></div><p id="guideline-stage-note"></p><p id="guideline-count"></p><div id="guideline-items" role="tabpanel"></div><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button id="guideline-add" type="button">項目を追加</button><button id="guideline-save" type="button">項目を保存</button></div>
+<section id="guideline-result" hidden><h2>③ 記入項目・必要書類を整理</h2><div role="tablist" aria-label="項目の区分" style="display:flex;gap:8px;margin:12px 0"><button id="guideline-tab-application" type="button" role="tab" aria-controls="guideline-items" aria-selected="true">申請項目</button><button id="guideline-tab-results" type="button" role="tab" aria-controls="guideline-items" aria-selected="false">実績報告</button></div><p id="guideline-stage-note"></p><p id="guideline-count"></p><div id="guideline-items" role="tabpanel"></div><footer id="guideline-input-actions" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button id="guideline-add" type="button">項目を追加</button><button id="guideline-save" type="button">項目を保存</button></footer><footer id="guideline-document-actions" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button id="guideline-document-add" type="button">項目を追加</button><button id="guideline-document-save" type="button">項目を保存</button></footer>
 <p id="guideline-warnings" style="white-space:pre-wrap"></p>
 <p>募集要項に記載のない詳細は、別途確認が必要です。この一覧は申請者へ自動公開されません。</p>
 <button id="guideline-create" type="button">項目作成（申請フォームを作成）</button><section id="guideline-inline-preview" hidden><h3 id="guideline-created-title">作成した入力項目</h3><p>入力欄をこの画面内に表示しています。ここで試しに入力した内容や添付ファイルは保存・送信されません。</p><div id="guideline-preview" hidden></div></section><section id="guideline-delivery"><h3>申請者への案内・提出データの保存先</h3>
@@ -48,9 +48,9 @@ const isDocument=f=>['file','file_word','file_excel'].includes(f.type);
 const orderedFields=fields=>[...fields.filter(f=>!isDocument(f)),...fields.filter(isDocument)];
 function belongs(f){return !f.removed&&(f.stages||['application']).includes(activeStage);}
 function show(data){
- data.fields=orderedFields(data.fields);const list=el('guideline-items');list.replaceChildren();let count=0,lastGroup=null;
+ data.fields=orderedFields(data.fields);const list=el('guideline-items'),inputActions=el('guideline-input-actions'),documentActions=el('guideline-document-actions');list.replaceChildren();let count=0,lastGroup='記入項目';const inputHeading=document.createElement('h3');inputHeading.textContent='記入項目';list.append(inputHeading);
  const addControl=(parent,title,control)=>{const label=document.createElement('label');label.append(title,control);parent.append(label);};
- for(const [i,f] of data.fields.entries()){if(!belongs(f))continue;const group=isDocument(f)?'必要書類':'記入項目';if(group!==lastGroup){const heading=document.createElement('h3');heading.textContent=group;list.append(heading);lastGroup=group;}count++;
+ for(const [i,f] of data.fields.entries()){if(!belongs(f))continue;const group=isDocument(f)?'必要書類':'記入項目';if(group!==lastGroup){list.append(inputActions);const heading=document.createElement('h3');heading.textContent=group;list.append(heading);lastGroup=group;}count++;
  const row=document.createElement('div');row.style.cssText='border:1px solid #ccdadd;border-radius:8px;padding:12px;margin:8px 0;display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap';
  const details=document.createElement('details'),summary=document.createElement('summary');details.style.cssText='flex:1;min-width:180px;order:-1';summary.style.cssText='cursor:pointer;font-size:1.25em;font-weight:700;line-height:1.5;padding:8px 0';summary.textContent=count+'. '+f.label;details.append(summary);
  const actions=document.createElement('div');actions.style.cssText='display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-left:auto';
@@ -65,10 +65,13 @@ function show(data){
  const options=document.createElement('textarea');options.value=(f.options||[]).join('\n');options.oninput=()=>{f.options=options.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);edited();};addControl(details,'選択肢（プルダウンの場合、1行に1つ）',options);
  const source=document.createElement('p');source.textContent=f.source||'';details.append(source);row.append(actions,details);list.append(row);
  }
+ if(lastGroup!=='必要書類'){list.append(inputActions);const heading=document.createElement('h3');heading.textContent='必要書類';list.append(heading);}list.append(documentActions);
  el('guideline-count').textContent=count+'項目';el('guideline-stage-note').textContent=activeStage==='results'?'実績報告の項目候補です。記載が見つからない項目は「項目を追加」で補ってください。':'申請時の項目候補です。';for(const stage of ['application','results']){const tab=el('guideline-tab-'+stage);tab.setAttribute('aria-selected',String(stage===activeStage));tab.style.opacity=stage===activeStage?'1':'0.6';}el('guideline-warnings').textContent=(data.warnings||[]).join('\n');el('guideline-result').hidden=false;
 }
 for(const stage of ['application','results'])el('guideline-tab-'+stage).onclick=()=>{if(busy)return;activeStage=stage;hideInlinePreview();clearDelivery();if(result)show(result);if(saved)loadDelivery();};
-el('guideline-add').onclick=()=>{if(busy||!result)return;const id='custom_'+crypto.randomUUID().replace(/-/g,'');result.fields.push({id,label:'追加項目',type:'text',enabled:true,required:false,help:'',source:'手動追加',options:[],stages:[activeStage],condition:null,target:''});edited();show(result);};
+function addField(document){if(busy||!result)return;let id,index=result.fields.length;do{id='custom_'+crypto.randomUUID().replace(/-/g,'')+'_'+index++;}while(result.fields.some(f=>f.id===id));result.fields.push({id,label:document?'追加書類':'追加項目',type:document?'file':'text',enabled:true,required:false,help:'',source:'手動追加',options:[],stages:[activeStage],condition:null,target:''});edited();show(result);}
+el('guideline-add').onclick=()=>addField(false);
+el('guideline-document-add').onclick=()=>addField(true);
 el('guideline-form').addEventListener('submit',async e=>{e.preventDefault();if(busy)return;
 if(!selected&&!el('guideline-text').value.trim()){el('guideline-status').textContent='募集要項のPDFを選択してください。';return;}
 const title=el('guideline-title').value.trim(),year=el('guideline-year').value.trim();if(!title||!year){el('guideline-status').textContent='助成金名と年度を入力してください。';return;}
@@ -86,6 +89,7 @@ try{
 });
 async function saveFields(){result.fields=orderedFields(result.fields);if(!result.fields.some(f=>f.enabled!==false&&!f.removed))throw Error('使用する項目を1件以上登録してください。');saved=await rpc('saveRequirementForm',{id:saved?.id||'',revision:saved?.revision||0,title:el('guideline-title').value.trim(),year:el('guideline-year').value.trim(),fields:result.fields,batchIds:[...new Set([...(saved?.batchIds||[]),...(pending?.batch?.id?[pending.batch.id]:[]),...templateBatchIds])]});refreshSaved();return saved;}
 el('guideline-save').onclick=async()=>{if(busy||!result)return;setBusy(true);try{await saveFields();el('guideline-save-status').textContent='項目を保存しました。';loadDelivery();}catch(e){el('guideline-save-status').textContent=e.message;}finally{setBusy(false);}};
+el('guideline-document-save').onclick=()=>el('guideline-save').onclick();
 function renderCreatedFields(definition){
  const root=el('guideline-preview');root.replaceChildren();
  el('guideline-created-title').textContent=(activeStage==='results'?'実績報告':'申請')+'の入力項目';
