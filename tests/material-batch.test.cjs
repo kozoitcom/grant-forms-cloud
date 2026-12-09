@@ -199,11 +199,14 @@ test('each section has add and save actions below its rows including an empty se
  const fields=calls.find(c=>c.name==='saveRequirementForm').args[0].fields;assert.equal(fields[0].type,'text');assert.equal(fields[1].type,'file');
  assert.equal(root.children.at(-1),nodes.get('guideline-document-actions'));
 });
-test('every document can create a shared eligibility question and save its display condition',async()=>{
- const {nodes,calls,drop}=simpleGuidelinePage({analyzeGuidelineWithoutPaidAi:{fields:[{id:'doc',label:'確認通知書',type:'file',enabled:true,required:true,stages:['application']}]}});
+
+test('document editor pairs an alternative with a document without adding an input question',async()=>{
+ const docs=[{id:'doc',label:'確認通知書',type:'file',enabled:true,required:true,stages:['application']},{id:'alt',label:'労働契約書',type:'file',enabled:true,stages:['application']}];
+ const {nodes,calls,drop}=simpleGuidelinePage({analyzeGuidelineWithoutPaidAi:{fields:docs}});
  nodes.get('guideline-title').value='助成金';nodes.get('guideline-year').value='R8';await drop([{name:'要項.pdf',size:100}]);await nodes.get('guideline-form').handlers.submit({preventDefault(){}});
- const details=itemRows(nodes.get('guideline-items'))[0].children[1],editor=details.children.find(n=>n.tagName==='fieldset');
- assert(editor);editor.children.find(n=>n.textContent==='提出可否の質問を追加').onclick();
+ const editor=()=>itemRows(nodes.get('guideline-items'))[1].children[1].children.find(n=>n.tagName==='fieldset');
+ const method=editor().children[1].children[1];method.value='alternative';method.onchange();
+ const base=editor().children[2].children[1];base.value='doc';base.onchange();
  await nodes.get('guideline-save').onclick();const fields=calls.find(c=>c.name==='saveRequirementForm').args[0].fields;
- assert.equal(fields[0].type,'select');assert.equal(fields[0].options.join(','),'はい,いいえ,対象外');assert.equal(fields[1].condition.field,fields[0].id);assert.equal(fields[1].condition.equals,'はい');assert.equal(fields[1].required,true);
+ assert.equal(fields.length,2);assert.equal(fields[1].alternativeTo,'doc');assert(!fields.some(f=>f.type==='select'));
 });

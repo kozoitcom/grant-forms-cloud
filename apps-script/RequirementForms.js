@@ -12,6 +12,7 @@ function requirementFile_(id) {
 }
 function requirementRead_(id){return JSON.parse(requirementFile_(id).getBlob().getDataAsString('UTF-8'));}
 function requirementFields_(fields) {
+  fields=prepareDocumentAlternatives_(fields);
   if(!Array.isArray(fields)||fields.length>300)throw new Error('項目は300件以内にしてください。');
   const ids=new Set();
   const result=fields.map(f=>{
@@ -22,7 +23,7 @@ function requirementFields_(fields) {
     if(options.length>100||options.some(x=>!x||x.length>180)||new Set(options).size!==options.length||(type==='select'&&!options.length))throw new Error('選択肢を重複なく入力してください。');
     const condition=f.condition?{field:String(f.condition.field||''),equals:String(f.condition.equals??'')}:null;
     const stages=f.stages===undefined?['application']:f.stages;if(!Array.isArray(stages)||stages.some(s=>!['application','implementation','results'].includes(s)))throw new Error('申請・取組・実績の選択を確認してください。');
-    return {id,label,type,options,stages:f.removed?[]:[...new Set(stages)],removed:f.removed===true,required:!!f.required,enabled:!f.removed&&f.enabled!==false,help:String(f.help||'').slice(0,1000),source:String(f.source||'').slice(0,1000),target:String(f.target||'').slice(0,1000),condition};
+    return {id,label,type,options,stages:f.removed?[]:[...new Set(stages)],removed:f.removed===true,required:!!f.required,enabled:!f.removed&&f.enabled!==false,help:String(f.help||'').slice(0,1000),source:String(f.source||'').slice(0,1000),target:String(f.target||'').slice(0,1000),alternativeTo:String(f.alternativeTo||''),allowNotApplicable:f.allowNotApplicable===true,documentChoiceFor:String(f.documentChoiceFor||''),condition};
   });
   for(const f of result)if(f.condition&&(!ids.has(f.condition.field)||f.condition.field===f.id||result.find(x=>x.id===f.condition.field)?.condition))throw new Error('表示条件は条件を持たない別の項目を指定してください。');
   for(const f of result)if(f.condition&&['file','file_word','file_excel'].includes(f.type)&&!f.removed&&f.enabled){
@@ -39,7 +40,7 @@ function saveRequirementForm(input){
   if(!title||title.length>180||!year||year.length>32)throw new Error('助成金名・年度を確認してください。');
   const lock=LockService.getScriptLock();lock.waitLock(20000);
   try{const previous=input.id?requirementRead_(input.id):null;if(previous?.deletedAt)throw Error('この保存項目は削除されています。新しく作成してください。');if(previous&&previous.revision!==input.revision)throw new Error('別の画面で更新されています。再読み込みしてください。');
-    if(previous?.published && previous.published.fields.some(old=>!fields.some(f=>f.id===old.id)))throw new Error('公開済みの項目IDは削除・変更せず、「使用する」を外してください。');
+    if(previous?.published && previous.published.fields.some(old=>!old.documentChoiceFor&&!(/^question_/.test(old.id)&&old.source==='手動追加'&&old.type==='select'&&JSON.stringify(old.options)===JSON.stringify(['はい','いいえ','対象外']))&&!fields.some(f=>f.id===old.id)))throw new Error('公開済みの項目IDは削除・変更せず、「使用する」を外してください。');
     const batches=[...new Set(input.batchIds||[])];for(const id of batches)if(materialBatch_(id).manifest.state!=='completed')throw new Error('資料の保存を完了してください。');
     const d={...(previous||{}),id:previous?previous.id:Utilities.getUuid(),title,year,fields,batchIds:batches,revision:(previous?.revision||0)+1,updatedAt:new Date().toISOString()};
     if(previous)requirementFile_(d.id).setContent(JSON.stringify(d));else requirementStore_(true).createFile(d.id+'.json',JSON.stringify(d),MimeType.PLAIN_TEXT);return d;
@@ -540,12 +541,52 @@ function ensureRequirementSpreadsheet_(invite,snapshot,parent,answers){
  let book;
  if(invite.answerSpreadsheetId){const stored=DriveApp.getFileById(invite.answerSpreadsheetId);if(stored.isTrashed())throw Error('入力内容のスプレッドシートが削除されています。管理者にご連絡ください。');book=SpreadsheetApp.openById(invite.answerSpreadsheetId);stored.moveTo(parent);}
  else{book=SpreadsheetApp.create(invite.company+' - '+snapshot.title+' - 入力内容');invite.answerSpreadsheetId=book.getId();DriveApp.getFileById(book.getId()).moveTo(parent);}
- const sheet=book.getSheets()[0],fields=snapshot.fields.filter(f=>f.enabled!==false&&!f.removed&&!['file','file_word','file_excel'].includes(f.type));
+ const sheet=book.getSheets()[0],fields=snapshot.fields.filter(f=>!f.documentChoiceFor&&f.enabled!==false&&!f.removed&&!['file','file_word','file_excel'].includes(f.type));
  if(answers===undefined&&sheet.getLastRow()>1)return book.getUrl();
  const labels=fields.map(f=>String(f.label)),values=fields.map(f=>{const value=answers?.[f.id];return value===undefined||value===null?'':String(value);});
  const literal=value=>/^[-=+@]/.test(value)?"'"+value:value;
  const width=Math.max(1,fields.length);if(sheet.getMaxColumns()<width)sheet.insertColumnsAfter(sheet.getMaxColumns(),width-sheet.getMaxColumns());
  sheet.clearContents();sheet.getRange(1,1,2,width).setNumberFormat('@').setValues(fields.length?[labels.map(literal),values.map(literal)]:[['記入項目なし'],['']]);sheet.setFrozenRows(1);
  return book.getUrl();
+}
+
+
+function prepareDocumentAlternatives_(input){
+ if(!Array.isArray(input))return input;
+ const isDoc=f=>['file','file_word','file_excel'].includes(f.type);
+ let fields=input.map(f=>({...f,condition:f.condition?{...f.condition}:null}));
+ // Migrate only questions created by the previous document helper.
+ for(const q of fields.filter(f=>/^question_/.test(f.id)&&f.source==='手動追加'&&f.type==='select'&&JSON.stringify(f.options)===JSON.stringify(['はい','いいえ','対象外']))){
+ const refs=fields.filter(f=>isDoc(f)&&f.condition?.field===q.id);
+ if(!refs.length||fields.some(f=>!isDoc(f)&&f.condition?.field===q.id))continue;
+ const main=refs.find(f=>f.condition.equals==='はい'),alternates=refs.filter(f=>f.condition.equals==='いいえ');
+ if(main&&alternates.length){main.allowNotApplicable=true;for(const f of alternates)f.alternativeTo=main.id;}
+ for(const f of refs)f.condition=null;
+ fields=fields.filter(f=>f.id!==q.id);
+ }
+ const oldChoices=new Set(fields.filter(f=>f.documentChoiceFor).map(f=>f.id));
+ fields=fields.filter(f=>!f.documentChoiceFor);
+ for(const f of fields)if(oldChoices.has(f.condition?.field))f.condition=null;
+ const groups=new Map(),active=f=>!f.removed&&f.enabled!==false;
+ for(const f of fields.filter(f=>active(f)&&f.alternativeTo)){
+ const root=fields.find(r=>r.id===f.alternativeTo);
+ if(!isDoc(f)||!root||!active(root)||!isDoc(root)||root.alternativeTo||root.id===f.id)throw Error(f.label+'：有効な元の書類を選択してください。代替書類を連鎖させることはできません。');
+ const a=[...(f.stages||['application'])].sort().join(','),b=[...(root.stages||['application'])].sort().join(',');if(a!==b)throw Error(f.label+'：元の書類と申請・実績の区分をそろえてください。');
+ if(!groups.has(root.id))groups.set(root.id,[root]);groups.get(root.id).push(f);
+ }
+ if(!groups.size)return fields;
+ const choices=[];
+ for(const [id,members]of groups){
+ const root=members[0],choiceId='altchoice_'+id.slice(0,54),options=members.map(f=>f.label),required=members.some(f=>f.required);
+ if(fields.some(f=>f.id===choiceId)||choices.some(f=>f.id===choiceId))throw Error('書類選択の項目IDが重複しています。');
+ if(root.allowNotApplicable)options.push('対象外');
+ if(new Set(options).size!==options.length)throw Error('代替書類の項目名は重複しない名前にしてください。');
+ choices.push({id:choiceId,label:'提出する書類を選択：'+root.label.slice(0,130),type:'select',options,enabled:true,required,stages:[...(root.stages||['application'])],condition:null,documentChoiceFor:id,help:'いずれか1つを選び、下に表示される書類を添付してください。',source:'書類の代替設定',target:''});
+ for(const f of members){f.condition={field:choiceId,equals:f.label};f.required=required;}
+ }
+ // Keep each selector and its upload controls together in the documents area.
+ const grouped=new Set([...groups.values()].flat().map(f=>f.id)),ordered=fields.filter(f=>!isDoc(f));
+ for(const f of fields.filter(isDoc)){if(groups.has(f.id)){ordered.push(choices.find(c=>c.documentChoiceFor===f.id),...groups.get(f.id));}else if(!grouped.has(f.id))ordered.push(f);}
+ return ordered;
 }
 

@@ -217,3 +217,26 @@ test('document conditions require available questions and valid answers in the s
  for(const changed of [{...question,enabled:false},{...question,stages:['results']},{...question,type:'file',options:[]}])assert.throws(()=>ctx.requirementFields_([changed,doc]));
  assert.throws(()=>ctx.requirementFields_([question,{...doc,condition:{field:'available',equals:'不明'}}]));
 });
+test('alternative documents become one required document selector and normalize idempotently',()=>{
+ const {ctx}=harness();const main=field({id:'notice',label:'確認通知書（2人目）',type:'file',stages:['application'],required:true,allowNotApplicable:true}),alt=field({id:'contract',label:'労働契約書（2人目）',type:'file',stages:['application'],required:false,alternativeTo:'notice'});
+ const fields=ctx.requirementFields_([field(),main,alt]),choice=fields.find(f=>f.documentChoiceFor);
+ assert.equal(choice.documentChoiceFor,'notice');assert.equal(choice.options.join(','),'確認通知書（2人目）,労働契約書（2人目）,対象外');
+ assert.equal(fields.find(f=>f.id==='contract').required,true);assert.equal(fields.find(f=>f.id==='notice').condition.field,choice.id);
+ assert.equal(JSON.stringify(ctx.requirementFields_(fields)),JSON.stringify(fields));
+ assert.throws(()=>ctx.requirementAnswers_(fields,{company:'会社A'}));
+ assert.equal(ctx.requirementAnswers_(fields,{company:'会社A',[choice.id]:'対象外'})[choice.id],'対象外');
+ assert.throws(()=>ctx.requirementAnswers_(fields,{company:'会社A',[choice.id]:'不正な回答'}));
+ assert.throws(()=>ctx.requirementFields_([main,{...alt,alternativeTo:'missing'}]));
+ assert.throws(()=>ctx.requirementFields_([main,{...alt,stages:['results']}]));
+ assert.throws(()=>ctx.requirementFields_([{...main,alternativeTo:'contract'},alt]));
+});
+test('old generated yes/no questions migrate into document choices without losing document IDs',()=>{
+ const {ctx}=harness(),q=field({id:'question_old',label:'提出できますか？',type:'select',source:'手動追加',options:['はい','いいえ','対象外']});
+ const main=field({id:'notice',type:'file',label:'確認通知書',condition:{field:q.id,equals:'はい'}}),alt=field({id:'contract',type:'file',label:'代替書類',condition:{field:q.id,equals:'いいえ'}});
+ const fields=ctx.requirementFields_([q,main,alt]);assert(!fields.some(f=>f.id===q.id));assert(fields.some(f=>f.id==='notice'));assert(fields.some(f=>f.id==='contract'));assert(fields.some(f=>f.documentChoiceFor==='notice'));
+});
+test('server requires the selected original or replacement document and ignores the unselected upload',()=>{
+ const {ctx}=harness(),fields=ctx.requirementFields_([field(),field({id:'notice',label:'確認通知書',type:'file'}),field({id:'contract',label:'代替書類',type:'file',alternativeTo:'notice'})]),choice=fields.find(f=>f.documentChoiceFor);
+ const invite={company:'会社A',email:'a@example.test',grant:'schema:'+id};ctx.readGrantInvitation_=()=>({...invite});ctx.resolveRequirementSnapshot_=()=>({revision:1,title:'申請',fields});ctx.submittedRequirementRecord_=()=>null;ctx.requirementAvailableDocuments_=()=>({});
+ for(const label of ['確認通知書','代替書類'])assert.throws(()=>ctx.submitRequirementApplication({inviteToken:'valid',revision:1,submissionVersion:0,answersJson:JSON.stringify({company:'会社A',[choice.id]:label})}),new RegExp(label+'を添付してください'));
+});
