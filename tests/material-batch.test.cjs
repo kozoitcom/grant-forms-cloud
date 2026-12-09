@@ -72,15 +72,16 @@ test('every public bulk endpoint rejects non-admin users',()=>{
 });
 test('empty listing does not initialize Drive folders',()=>{const {ctx,folders}=harness();assert.equal(ctx.listGrantMaterialBatches().length,0);assert.equal(folders.size,0);});
 
-function simpleGuidelinePage(){
+function simpleGuidelinePage(overrides={},confirmResult=true){
  const html=fs.readFileSync(path.join(app,'GrantSetupView.html'),'utf8'),script=html.match(/<script>([\s\S]*?)<\/script>/)[1],nodes=new Map(),calls=[];
  const element=tag=>({tagName:tag,value:'',checked:false,disabled:false,hidden:false,style:{},children:[],handlers:{},append(...items){this.children.push(...items)},replaceChildren(...items){this.children=items},add(item){this.children.push(item)},setAttribute(){},addEventListener(name,fn){const old=this.handlers[name];this.handlers[name]=old?async e=>{await old(e);await fn(e)}:fn}});
  const document={getElementById:id=>{if(!nodes.has(id))nodes.set(id,element(id));return nodes.get(id)},createElement:element,querySelectorAll:()=>[...nodes.values()]};
  const responses={getGuidelineDelivery:{company:'',email:'',folderUrl:'',url:''},saveGuidelineDelivery:{token:'test-token',url:'https://script.google.com/macros/s/test/exec?invite=fixed',company:'会社A',email:'applicant@example.test',folderUrl:'https://drive.google.com/drive/folders/destination'},listRequirementForms:[],getRequirementInlinePreview:{html:'<html>inline test preview</html>'},getOpenAiRequirementSettings:{configured:true,model:'test-model'},beginGrantMaterialBatch:{id:'batch'},uploadGrantMaterialFile:true,completeGrantMaterialBatch:true,analyzeGuidelineWithoutPaidAi:{fields:[{id:'company',label:'会社名',type:'text',required:true,enabled:true,help:'法人名を記入',source:'募集要項1頁'}],warnings:['条件を確認']},saveRequirementForm:{id:'draft',revision:1}};
- const rpc=new Proxy({withSuccessHandler(fn){const request={withFailureHandler(){return new Proxy({}, {get:(_,name)=>(...args)=>{calls.push({name,args});fn(responses[name]);}})}};return request;}},{get:(target,name)=>target[name]});
+ Object.assign(responses,overrides);
+ const rpc=new Proxy({withSuccessHandler(fn){const request={withFailureHandler(){return new Proxy({}, {get:(_,name)=>(...args)=>{calls.push({name,args});fn(typeof responses[name]==='function'?responses[name](...args):responses[name]);}})}};return request;}},{get:(target,name)=>target[name]});
  class FileReader{readAsDataURL(){this.result='data:application/pdf;base64,JVBERi0=';this.onload();}}
  class DataTransfer{constructor(){this.files=[];this.items={add:file=>this.files.push(file)};}}
- const context={document,DataTransfer,Option:function(text,value){this.text=text;this.value=value},window:{addEventListener(){}},google:{script:{run:rpc}},FileReader,crypto:{randomUUID:()=> '11111111-1111-1111-1111-111111111111'},console};vm.createContext(context);vm.runInContext(script,context);
+ const context={confirm:()=>confirmResult,document,DataTransfer,Option:function(text,value){this.text=text;this.value=value},window:{addEventListener(){}},google:{script:{run:rpc}},FileReader,crypto:{randomUUID:()=> '11111111-1111-1111-1111-111111111111'},console};vm.createContext(context);vm.runInContext(script,context);
  return {nodes,calls,html,drop:async files=>nodes.get('guideline-drop').handlers.drop({preventDefault(){},dataTransfer:{files}})};
 }
 test('simple guideline screen accepts only a single PDF and removes mixed-file and history controls',async()=>{
@@ -138,4 +139,16 @@ test('delivery UI saves applicant email, destination and prior link without send
  nodes.get('delivery-company').value='会社A';nodes.get('delivery-email').value='applicant@example.test';nodes.get('delivery-folder').value='https://drive.google.com/drive/folders/destination';nodes.get('delivery-existing').value='https://script.google.com/macros/s/test/exec?invite=fixed';
  await nodes.get('guideline-delivery-form').handlers.submit({preventDefault(){}});const settings=calls.find(c=>c.name==='saveGuidelineDelivery').args[0];assert.equal(settings.email,'applicant@example.test');assert.equal(settings.stage,'application');assert.equal(settings.folderUrl,'https://drive.google.com/drive/folders/destination');assert(settings.existingUrl.includes('invite=fixed'));assert.equal(nodes.get('delivery-url').value,'https://script.google.com/macros/s/test/exec?invite=fixed');assert(!calls.some(c=>c.name==='sendGrantInvitation'));
  await nodes.get('guideline-delivery-form').handlers.input();assert.equal(nodes.get('delivery-send').disabled,true);
+});
+
+
+
+test('saved item delete button removes the chosen definition after confirmation and refreshes options',async()=>{
+ let deleted=false;const item={id:'old-draft',revision:3,title:'過去の項目',year:'R8'};
+ const {nodes,calls}=simpleGuidelinePage({listRequirementForms:()=>deleted?[]:[item],deleteRequirementForm:input=>{assert.equal(input.id,'old-draft');assert.equal(input.revision,3);deleted=true;return true;}});await Promise.resolve();
+ const select=nodes.get('guideline-saved');select.value=item.id;await select.handlers.change();assert.equal(nodes.get('guideline-delete').disabled,false);await nodes.get('guideline-delete').onclick();
+ assert(calls.some(c=>c.name==='deleteRequirementForm'));assert.equal(select.children.length,1);assert.equal(select.value,'');assert.equal(nodes.get('guideline-delete').disabled,true);assert(nodes.get('guideline-saved-status').textContent.includes('削除しました'));
+});
+test('cancelling saved item deletion does not mutate server data',async()=>{
+ const {nodes,calls}=simpleGuidelinePage({listRequirementForms:[{id:'keep',revision:1,title:'残す項目',year:'R8'}]},false);await Promise.resolve();nodes.get('guideline-saved').value='keep';await nodes.get('guideline-delete').onclick();assert(!calls.some(c=>c.name==='deleteRequirementForm'));
 });

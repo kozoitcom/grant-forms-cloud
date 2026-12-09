@@ -27,13 +27,13 @@ function requirementFields_(fields) {
   for(const f of result)if(f.condition&&(!ids.has(f.condition.field)||f.condition.field===f.id||result.find(x=>x.id===f.condition.field)?.condition))throw new Error('表示条件は条件を持たない別の項目を指定してください。');
   return result;
 }
-function listRequirementForms(){requireGrantAdmin_();const root=requirementStore_(false),out=[];if(!root)return out;const fs=root.getFiles();while(fs.hasNext()){const f=fs.next();if(!/^[a-f0-9-]{36}\.json$/.test(f.getName()))continue;const d=JSON.parse(f.getBlob().getDataAsString('UTF-8'));out.push({id:d.id,title:d.title,year:d.year,revision:d.revision,published:!!d.published,batchIds:d.batchIds});}return out;}
-function getRequirementForm(id){requireGrantAdmin_();return requirementRead_(id);}
+function listRequirementForms(){requireGrantAdmin_();const root=requirementStore_(false),out=[];if(!root)return out;const fs=root.getFiles();while(fs.hasNext()){const f=fs.next();if(!/^[a-f0-9-]{36}\.json$/.test(f.getName()))continue;const d=JSON.parse(f.getBlob().getDataAsString('UTF-8'));if(d.deletedAt)continue;out.push({id:d.id,title:d.title,year:d.year,revision:d.revision,published:!!d.published,batchIds:d.batchIds});}return out;}
+function getRequirementForm(id){requireGrantAdmin_();const d=requirementRead_(id);if(d.deletedAt)throw Error('この保存項目は削除されています。');return d;}
 function saveRequirementForm(input){
   requireGrantAdmin_();const fields=requirementFields_(input.fields),title=String(input.title||'').trim(),year=String(input.year||'').trim();
   if(!title||title.length>180||!year||year.length>32)throw new Error('助成金名・年度を確認してください。');
   const lock=LockService.getScriptLock();lock.waitLock(20000);
-  try{const previous=input.id?requirementRead_(input.id):null;if(previous&&previous.revision!==input.revision)throw new Error('別の画面で更新されています。再読み込みしてください。');
+  try{const previous=input.id?requirementRead_(input.id):null;if(previous?.deletedAt)throw Error('この保存項目は削除されています。新しく作成してください。');if(previous&&previous.revision!==input.revision)throw new Error('別の画面で更新されています。再読み込みしてください。');
     if(previous?.published && previous.published.fields.some(old=>!fields.some(f=>f.id===old.id)))throw new Error('公開済みの項目IDは削除・変更せず、「使用する」を外してください。');
     const batches=[...new Set(input.batchIds||[])];for(const id of batches)if(materialBatch_(id).manifest.state!=='completed')throw new Error('資料の保存を完了してください。');
     const d={...(previous||{}),id:previous?previous.id:Utilities.getUuid(),title,year,fields,batchIds:batches,revision:(previous?.revision||0)+1,updatedAt:new Date().toISOString()};
@@ -43,7 +43,7 @@ function saveRequirementForm(input){
 function publishRequirementForm(input){
   requireGrantAdmin_();if(!['future','pending','company'].includes(input.scope))throw new Error('反映先を選択してください。');
   const lock=LockService.getScriptLock();lock.waitLock(20000);
-  try{const d=requirementRead_(input.id);if(d.revision!==input.revision)throw new Error('保存してから公開してください。');
+  try{const d=requirementRead_(input.id);if(d.deletedAt)throw Error('この保存項目は削除されています。');if(d.revision!==input.revision)throw new Error('保存してから公開してください。');
     if(!d.fields.some(f=>f.enabled))throw new Error('使用する項目がありません。');
     const snapshot={revision:d.revision,title:d.title,year:d.year,fields:d.fields};
     if(input.scope==='company'){
@@ -59,7 +59,7 @@ function publishRequirementForm(input){
   }finally{lock.releaseLock();}
 }
 function createRequirementInvitation_(input){
-  const d=requirementRead_(input.grant.slice(7));if(!d.published)throw new Error('先に必要項目を公開してください。');
+  const d=requirementRead_(input.grant.slice(7));if(d.deletedAt)throw Error('この保存項目は削除されています。');if(!d.published)throw new Error('先に必要項目を公開してください。');
   const company=String(input.company||'').trim(),email=String(input.email||'').trim();
   if(!company||company.length>120||/[\r\n]/.test(company)||email.length>180||!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email))throw new Error('会社名・メールを確認してください。');
   const prefill=applicantPrefill_(input.companyId,input.sourceReceipt,input.grant);if(prefill.company&&prefill.company!==company)throw new Error('会社を選び直してください。');
@@ -372,7 +372,7 @@ function saveGuidelineDelivery(input){
  if(!['application','results'].includes(stage)||!company||company.length>120||/[\r\n]/.test(company)||email.length>180||!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email))throw Error('会社名と申請者のメールアドレスを確認してください。');
  const match=url.match(/^https:\/\/drive\.google\.com\/drive\/(?:u\/\d+\/)?folders\/([A-Za-z0-9_-]+)(?:[?/#].*)?$/);if(!match)throw Error('提出データの保存先フォルダURLを入力してください。');const folder=DriveApp.getFolderById(match[1]);if(folder.isTrashed())throw Error('保存先フォルダが削除されています。');const probe=folder.createFile('提出データ保存先の確認.txt','書き込み確認',MimeType.PLAIN_TEXT);probe.setTrashed(true);
  const lock=LockService.getScriptLock();lock.waitLock(20000);try{
- const definition=requirementRead_(id);if(definition.revision!==Number(input.revision))throw Error('項目が更新されています。保存してから再実行してください。');
+ const definition=requirementRead_(id);if(definition.deletedAt)throw Error('この保存項目は削除されています。');if(definition.revision!==Number(input.revision))throw Error('項目が更新されています。保存してから再実行してください。');
  const fields=definition.fields.filter(f=>(f.stages||['application']).includes(stage));if(!fields.some(f=>f.enabled&&!f.removed))throw Error('選択した区分に使用する項目がありません。');
  const p=PropertiesService.getScriptProperties(),key=guidelineDeliveryKey_(id,stage,company),previous=p.getProperty(key);let token=previous?JSON.parse(previous).token:'';
  if(input.existingUrl){const oldUrl=String(input.existingUrl).trim(),m=oldUrl.match(/[?&]invite=([a-f0-9]{64})(?:&|$)/);if(!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec\?/.test(oldUrl)||!m)throw Error('既存の会社別入力リンクを貼り付けてください。プレビューURLは使用できません。');token=m[1];}
@@ -433,3 +433,14 @@ function saveRequirementFormDraft(form){
  return {savedAt:now,savedFiles:requirementSavedFiles_(latest),savedDocuments:requirementPublicDocuments_(latest)};
  }catch(error){if(!committed){if(rollbackFile)try{rollbackFile.setContent(rollbackText);}catch(_){}for(const file of created)try{file.setTrashed(true);}catch(_){}}throw error;}finally{lock.releaseLock();}
 }
+
+/** Archive from administrative lists while keeping snapshots and existing applicant URLs readable. */
+function deleteRequirementForm(input){
+ requireGrantAdmin_();const lock=LockService.getScriptLock();lock.waitLock(20000);
+ try{const file=requirementFile_(String(input?.id||'')),definition=JSON.parse(file.getBlob().getDataAsString('UTF-8'));
+ if(definition.deletedAt)return true;
+ if(definition.revision!==Number(input.revision))throw Error('保存項目が更新されています。一覧を更新してから削除してください。');
+ file.setContent(JSON.stringify({...definition,deletedAt:new Date().toISOString()}));return true;
+ }finally{lock.releaseLock();}
+}
+

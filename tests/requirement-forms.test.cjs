@@ -161,3 +161,15 @@ test('draft file uploads survive reopening, replace safely, and submit without r
  const submission=ctx.submitRequirementApplication({...form,submissionRequestId:'final',upload_doc:null});assert.equal(ledgerCalls,1);const record=JSON.parse(files.get(props['REQUIREMENT_RESPONSE_'+submission.receipt]).text);assert.equal(files.get(record.documents.doc.fileId).getName(),'提出書類.pdf');assert.notEqual(files.get(record.documents.doc.fileId).parent,draftFolder);assert.equal(folders.get(draftFolder).isTrashed(),true);assert.equal(ctx.getRequirementApplicantState('valid').savedDocuments.doc.draft,false);
  assert.throws(()=>ctx.saveRequirementFormDraft({...form,inviteToken:'invalid'}),/invalid/);
 });
+
+
+test('deleting a saved definition hides it without invalidating existing applicant snapshots or drafts',()=>{
+ const {ctx,files,setAdmin}=harness();const d=ctx.saveRequirementForm({title:'不要な項目',year:'R8',fields:[field()],batchIds:[]});ctx.publishRequirementForm({id:d.id,revision:d.revision,scope:'future'});
+ const original=ctx.getRequirementForm(d.id),snapshot=JSON.stringify(original.published);files.set('snapshot',{name:'invite-snapshot.json',getName:()=> 'invite-snapshot.json',getBlob:()=>({getDataAsString:()=>snapshot})});
+ let invite={grant:'schema:'+d.id,requirementBaseId:'snapshot',company:'会社A',email:'a@example.test'};ctx.readGrantInvitation_=()=>({...invite});ctx.writeGrantInvitation_=(_,v)=>invite=v;ctx.readApplicantInvitationPrefill_=()=>({company:'会社A'});
+ assert.throws(()=>ctx.deleteRequirementForm({id:d.id,revision:0}),/更新/);assert.equal(ctx.listRequirementForms().length,1);
+ assert.equal(ctx.deleteRequirementForm({id:d.id,revision:d.revision}),true);assert.equal(ctx.listRequirementForms().length,0);assert.equal(ctx.deleteRequirementForm({id:d.id,revision:d.revision}),true);assert(ctx.requirementRead_(d.id).deletedAt);
+ assert.equal(ctx.resolveRequirementSnapshot_(invite).title,'不要な項目');ctx.saveRequirementAnswerDraft({token:'valid',revision:1,answers:{company:'保存済みの会社'}});assert.equal(ctx.getRequirementApplicantState('valid').values.company,'保存済みの会社');
+ assert.throws(()=>ctx.getRequirementForm(d.id),/削除/);assert.throws(()=>ctx.saveRequirementForm(d),/削除/);assert.throws(()=>ctx.publishRequirementForm({id:d.id,revision:d.revision,scope:'future'}),/削除/);assert.throws(()=>ctx.createRequirementInvitation_({grant:'schema:'+d.id}),/削除/);
+ setAdmin(false);assert.throws(()=>ctx.deleteRequirementForm({id:d.id,revision:1}),/admin/);
+});
