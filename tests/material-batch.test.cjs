@@ -72,6 +72,7 @@ test('every public bulk endpoint rejects non-admin users',()=>{
 });
 test('empty listing does not initialize Drive folders',()=>{const {ctx,folders}=harness();assert.equal(ctx.listGrantMaterialBatches().length,0);assert.equal(folders.size,0);});
 
+const itemRows=root=>root.children.filter(n=>n.tagName==='div');
 function simpleGuidelinePage(overrides={},confirmResult=true){
  const html=fs.readFileSync(path.join(app,'GrantSetupView.html'),'utf8'),script=html.match(/<script>([\s\S]*?)<\/script>/)[1],nodes=new Map(),calls=[];
  const element=tag=>({tagName:tag,value:'',checked:false,disabled:false,hidden:false,style:{},children:[],handlers:{},append(...items){this.children.push(...items)},replaceChildren(...items){this.children=items},add(item){this.children.push(item)},setAttribute(){},addEventListener(name,fn){const old=this.handlers[name];this.handlers[name]=old?async e=>{await old(e);await fn(e)}:fn}});
@@ -94,7 +95,7 @@ test('simple guideline screen accepts only a single PDF and removes mixed-file a
 test('simple guideline screen uses free extraction without AI consent or paid requests and saves a draft without publication',async()=>{
  const {nodes,calls,drop}=simpleGuidelinePage();nodes.get('guideline-title').value='助成金';nodes.get('guideline-year').value='令和8年度';await drop([{name:'要項.pdf',size:100}]);
  nodes.get('guideline-text').value='';
- await nodes.get('guideline-form').handlers.submit({preventDefault(){}});assert.equal(calls.filter(c=>c.name==='analyzeGuidelineWithoutPaidAi').length,1);assert.equal(calls.find(c=>c.name==='beginGrantMaterialBatch').args[0].files[0].role,'guidelines');assert.equal(nodes.get('guideline-items').children.length,1);assert.equal(nodes.get('guideline-result').hidden,false);assert(!calls.some(c=>/OpenAi|analyzeRequirementMaterial/.test(c.name))); 
+ await nodes.get('guideline-form').handlers.submit({preventDefault(){}});assert.equal(calls.filter(c=>c.name==='analyzeGuidelineWithoutPaidAi').length,1);assert.equal(calls.find(c=>c.name==='beginGrantMaterialBatch').args[0].files[0].role,'guidelines');assert.equal(itemRows(nodes.get('guideline-items')).length,1);assert.equal(nodes.get('guideline-result').hidden,false);assert(!calls.some(c=>/OpenAi|analyzeRequirementMaterial/.test(c.name))); 
  await nodes.get('guideline-save').onclick();const saved=calls.find(c=>c.name==='saveRequirementForm').args[0];assert.equal(saved.title,'助成金');assert.equal(saved.batchIds[0],'batch');assert(!calls.some(c=>c.name==='publishRequirementForm'));assert.equal(nodes.get('guideline-file').disabled,false);
  const admin=fs.readFileSync(path.join(app,'GrantAdmin.html'),'utf8');assert(!admin.includes('各システムを単独で開く'));assert(!admin.includes("createHtmlOutputFromFile('RequirementEditor')"));
 });
@@ -112,11 +113,11 @@ test('material removal keeps original and indices; append retries do not duplica
 
 test('guideline items support collapsed edits, add, reorder, delete and draft form creation',async()=>{
  const {nodes,calls,drop}=simpleGuidelinePage();nodes.get('guideline-title').value='助成金';nodes.get('guideline-year').value='令和8年度';nodes.get('guideline-text').value='';await drop([{name:'募集要項.pdf',size:100}]);await nodes.get('guideline-form').handlers.submit({preventDefault(){}});
- const root=nodes.get('guideline-items');assert.equal(root.children[0].children[1].tagName,'details');assert.notEqual(root.children[0].children[1].open,true);
- nodes.get('guideline-add').onclick();assert.equal(root.children.length,2);
- const actions=root.children[1].children[0];actions.children.find(e=>e.textContent==='↑').onclick();assert(root.children[0].children[1].children[0].textContent.includes('追加項目'));
- root.children[1].children[0].children.find(e=>e.textContent==='削除').onclick();assert.equal(root.children.length,1);
- await nodes.get('guideline-create').onclick();const saved=calls.find(c=>c.name==='saveRequirementForm');assert.equal(saved.args[0].fields.length,1);assert.equal(saved.args[0].fields[0].label,'追加項目');assert(!calls.some(c=>c.name==='getRequirementInlinePreview'));assert.equal(nodes.get('guideline-preview').hidden,false);assert.equal(nodes.get('guideline-inline-preview').hidden,false);assert.equal(nodes.get('guideline-preview').children[1].tagName,'form');assert.equal(nodes.get('guideline-preview').children[1].children[0].children[1].type,'text');assert(!fs.readFileSync(path.join(app,'GrantSetupView.html'),'utf8').includes('<iframe'));assert(!calls.some(c=>c.name==='publishRequirementForm'||c.name==='analyzeRequirementMaterial'));
+ const root=nodes.get('guideline-items');assert.equal(itemRows(root)[0].children[1].tagName,'details');assert.notEqual(itemRows(root)[0].children[1].open,true);
+ nodes.get('guideline-add').onclick();assert.equal(itemRows(root).length,2);
+ const actions=itemRows(root)[1].children[0];actions.children.find(e=>e.textContent==='↑').onclick();assert(itemRows(root)[0].children[1].children[0].textContent.includes('追加項目'));
+ itemRows(root)[1].children[0].children.find(e=>e.textContent==='削除').onclick();assert.equal(itemRows(root).length,1);
+ await nodes.get('guideline-create').onclick();const saved=calls.find(c=>c.name==='saveRequirementForm');assert.equal(saved.args[0].fields.length,1);assert.equal(saved.args[0].fields[0].label,'追加項目');assert(!calls.some(c=>c.name==='getRequirementInlinePreview'));assert.equal(nodes.get('guideline-preview').hidden,false);assert.equal(nodes.get('guideline-inline-preview').hidden,false);assert.equal(nodes.get('guideline-preview').children[1].tagName,'form');assert.equal(nodes.get('guideline-preview').children[1].children[1].children[1].type,'text');assert(!fs.readFileSync(path.join(app,'GrantSetupView.html'),'utf8').includes('<iframe'));assert(!calls.some(c=>c.name==='publishRequirementForm'||c.name==='analyzeRequirementMaterial'));
 });
 
 test('selected PDF remains in native file input after choosing or dropping it',async()=>{
@@ -128,9 +129,9 @@ test('selected PDF remains in native file input after choosing or dropping it',a
 
 test('application and results tabs keep additions, reordering, deletion and preview stage separate',async()=>{
  const {nodes,calls,drop}=simpleGuidelinePage();nodes.get('guideline-title').value='助成金';nodes.get('guideline-year').value='令和8年度';nodes.get('guideline-text').value='';await drop([{name:'募集要項.pdf',size:100}]);await nodes.get('guideline-form').handlers.submit({preventDefault(){}});
- assert.equal(nodes.get('guideline-items').children.length,1);nodes.get('guideline-tab-results').onclick();assert.equal(nodes.get('guideline-items').children.length,0);nodes.get('guideline-add').onclick();assert.equal(nodes.get('guideline-items').children.length,1);
- await nodes.get('guideline-create').onclick();const input=calls.find(c=>c.name==='saveRequirementForm').args[0];assert.equal(input.fields.length,2);assert.equal(input.fields[1].stages[0],'results');assert.equal(nodes.get('guideline-created-title').textContent,'実績報告の入力項目');assert.equal(nodes.get('guideline-preview').children[1].children.length,1);
- nodes.get('guideline-items').children[0].children[0].children.find(e=>e.textContent==='削除').onclick();assert.equal(nodes.get('guideline-items').children.length,0);nodes.get('guideline-tab-application').onclick();assert.equal(nodes.get('guideline-items').children.length,1);
+ assert.equal(itemRows(nodes.get('guideline-items')).length,1);nodes.get('guideline-tab-results').onclick();assert.equal(itemRows(nodes.get('guideline-items')).length,0);nodes.get('guideline-add').onclick();assert.equal(itemRows(nodes.get('guideline-items')).length,1);
+ await nodes.get('guideline-create').onclick();const input=calls.find(c=>c.name==='saveRequirementForm').args[0];assert.equal(input.fields.length,2);assert.equal(input.fields[1].stages[0],'results');assert.equal(nodes.get('guideline-created-title').textContent,'実績報告の入力項目');assert.equal(nodes.get('guideline-preview').children[1].children.length,2);
+ itemRows(nodes.get('guideline-items'))[0].children[0].children.find(e=>e.textContent==='削除').onclick();assert.equal(itemRows(nodes.get('guideline-items')).length,0);nodes.get('guideline-tab-application').onclick();assert.equal(itemRows(nodes.get('guideline-items')).length,1);
 });
 
 
@@ -160,7 +161,19 @@ test('mixed blank templates upload separately and merge into the same form',asyn
  await nodes.get('template-files').handlers.change({target:{files:[{name:'空欄.docx',size:100},{name:'実績.xlsx',size:200}]}});
  await nodes.get('template-analyze').onclick();assert.equal(calls.filter(c=>c.name==='analyzeBlankTemplateMaterial').length,2);
  assert.equal(calls.filter(c=>c.name==='analyzeBlankTemplateMaterial')[1].args[0].stages[0],'results');
- await nodes.get('template-apply').onclick();await nodes.get('guideline-save').onclick();
- const payload=calls.filter(c=>c.name==='saveRequirementForm').at(-1).args[0];assert.equal(payload.fields[0].type,'file');assert.equal(payload.fields[1].id,'company');
+ await nodes.get('guideline-save').onclick();
+ const payload=calls.filter(c=>c.name==='saveRequirementForm').at(-1).args[0];assert.equal(payload.fields[0].id,'company');assert.equal(payload.fields[1].type,'file');
  assert(!calls.some(c=>/OpenAi|CompanyLedger/.test(c.name)));
+});
+test('input fields precede documents and can be reordered and deleted before form creation',async()=>{
+ const fields=[{id:'doc',label:'書類',type:'file',enabled:true},{id:'company',label:'会社名',type:'text',enabled:true},{id:'address',label:'住所',type:'text',enabled:true}];
+ const {nodes,calls,drop}=simpleGuidelinePage({analyzeGuidelineWithoutPaidAi:{fields}});
+ nodes.get('guideline-title').value='助成金';nodes.get('guideline-year').value='R8';await drop([{name:'要項.pdf',size:100}]);await nodes.get('guideline-form').handlers.submit({preventDefault(){}});
+ const root=nodes.get('guideline-items'),rows=()=>itemRows(root),click=(index,title)=>rows()[index].children[0].children.find(b=>b.textContent===title).onclick();
+ assert.equal(root.children[0].textContent,'記入項目');assert.equal(root.children[3].textContent,'必要書類');
+ click(1,'↑');assert(rows()[0].children[1].children[0].textContent.includes('住所'));
+ click(2,'↑');assert(rows()[2].children[1].children[0].textContent.includes('書類'));
+ click(1,'削除');await nodes.get('guideline-create').onclick();
+ const payload=calls.find(c=>c.name==='saveRequirementForm').args[0];assert.equal(payload.fields.length,2);assert.equal(payload.fields[0].id,'address');assert.equal(payload.fields[1].id,'doc');
+ const preview=nodes.get('guideline-preview').children[1];assert.equal(preview.children[0].textContent,'記入項目');assert.equal(preview.children[2].textContent,'必要書類');
 });
