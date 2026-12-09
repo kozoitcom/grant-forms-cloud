@@ -85,14 +85,14 @@ function requirementPage_(params){
   if(params.invite){invite=readGrantInvitation_(params.invite);if(invite.grant!==params.grant)throw new Error('受付リンクが無効です。');snapshot=resolveRequirementSnapshot_(invite);values=requirementApplicantValues_(invite);}
   else{requireGrantAdmin_();snapshot=requirementRead_(params.grant.slice(7));values=applicantPrefill_(params.companyId,params.sourceReceipt,params.grant);}
   if(!invite&&['application','results'].includes(params.stage))snapshot={...snapshot,title:snapshot.title+(params.stage==='results'?'（実績報告）':''),fields:snapshot.fields.filter(f=>(f.stages||['application']).includes(params.stage))};
-  const p=HtmlService.createTemplateFromFile('RequirementApplicant');p.initial=JSON.stringify({snapshot:requirementDisplaySnapshot_(snapshot),values,token:invite?params.invite:'',preview:!invite,definitionId:invite?'':snapshot.id,signature:invite?.signature||null,submitted:!!invite?.receipt,submissionVersion:invite?(submittedRequirementRecord_(invite)?.submissionVersion||0):0,savedFiles:invite?requirementSavedFiles_(invite):[],savedDocuments:invite?requirementPublicDocuments_(invite):{}}).replace(/</g,'\\u003c');
+  const p=HtmlService.createTemplateFromFile('RequirementApplicant');p.initial=JSON.stringify({snapshot:requirementDisplaySnapshot_(snapshot),values,token:invite?params.invite:'',preview:!invite,definitionId:invite?'':snapshot.id,submitted:!!invite?.receipt,submissionVersion:invite?(submittedRequirementRecord_(invite)?.submissionVersion||0):0,savedFiles:invite?requirementSavedFiles_(invite):[],savedDocuments:invite?requirementPublicDocuments_(invite):{}}).replace(/</g,'\\u003c');
   return p.evaluate().setTitle(snapshot.title+' | 申請フォーム').addMetaTag('viewport','width=device-width, initial-scale=1');
 }
 function requirementDisplaySnapshot_(snapshot){return {revision:snapshot.revision,title:snapshot.title,year:snapshot.year,fields:snapshot.fields.map(({source,target,...f})=>({...f,officeSection:source==='事業所一覧セット'||snapshot.fields.some(x=>x.source==='事業所一覧セット')&&/^登記上の本店(?:所在地|の労働者数)$/.test(f.label)}))};}
 function getRequirementApplicantState(token){
   const invite=readGrantInvitation_(String(token||''));if(!invite.grant.startsWith('schema:'))throw new Error('受付リンクが無効です。');
   const values=requirementApplicantValues_(invite);
-  return {snapshot:requirementDisplaySnapshot_(resolveRequirementSnapshot_(invite)),values,token,signature:invite.signature||null,preview:false,submitted:!!invite.receipt,submissionVersion:submittedRequirementRecord_(invite)?.submissionVersion||0,savedFiles:requirementSavedFiles_(invite),savedDocuments:requirementPublicDocuments_(invite)};
+  return {snapshot:requirementDisplaySnapshot_(resolveRequirementSnapshot_(invite)),values,token,preview:false,submitted:!!invite.receipt,submissionVersion:submittedRequirementRecord_(invite)?.submissionVersion||0,savedFiles:requirementSavedFiles_(invite),savedDocuments:requirementPublicDocuments_(invite)};
 }
 function requirementAnswers_(fields,raw){
   const out={},active=f=>f.enabled&&(!f.condition||String(raw[f.condition.field]??'')===f.condition.equals);
@@ -375,7 +375,7 @@ function guidelineDeliveryKey_(id,stage,company){
  return 'GUIDELINE_DELIVERY_'+Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,JSON.stringify([id,stage,company.normalize('NFKC').toLowerCase()])));
 }
 function guidelineDeliveryResult_(token,invite){
- const message=grantInvitationMessage_(token,invite);return {signatureFieldId:invite.signature?.fieldId||'',signatureUrl:invite.signature?.url||'',token,url:message.url,company:invite.company,email:invite.email,folderUrl:invite.submissionFolderId?'https://drive.google.com/drive/folders/'+invite.submissionFolderId:'',spreadsheetUrl:invite.answerSpreadsheetId?'https://docs.google.com/spreadsheets/d/'+invite.answerSpreadsheetId+'/edit':'',stage:invite.deliveryStage||'application'};
+ const message=grantInvitationMessage_(token,invite);return {token,url:message.url,company:invite.company,email:invite.email,folderUrl:invite.submissionFolderId?'https://drive.google.com/drive/folders/'+invite.submissionFolderId:'',spreadsheetUrl:invite.answerSpreadsheetId?'https://docs.google.com/spreadsheets/d/'+invite.answerSpreadsheetId+'/edit':'',stage:invite.deliveryStage||'application'};
 }
 function getGuidelineDelivery(input){
  requireGrantAdmin_();requirementRead_(input?.id);if(!['application','results'].includes(input.stage))throw Error('区分を選択してください。');
@@ -394,11 +394,10 @@ function saveGuidelineDelivery(input){
  let invite=token?JSON.parse(p.getProperty(grantInvitationKey_(token))||'null'):null;
  if(token&&(!invite||invite.deletedAt||invite.grant!=='schema:'+id||invite.company.normalize('NFKC')!==company.normalize('NFKC')||(invite.deliveryStage&&invite.deliveryStage!==stage)))throw Error('既存リンクの会社・助成金・区分が一致しません。');
  if(!token)token=(Utilities.getUuid()+Utilities.getUuid()).replace(/-/g,'');
- const signature=validateGuidelineSignature_(input,fields,invite?.signature);
  const snapshot={revision:definition.revision,title:definition.title+(stage==='results'?'（実績報告）':''),year:definition.year,fields};
  const file=invite?.requirementSnapshotId?DriveApp.getFileById(invite.requirementSnapshotId):requirementStore_(true).createFile('delivery-'+Utilities.getUuid()+'.json',JSON.stringify(snapshot),MimeType.PLAIN_TEXT);if(invite?.requirementSnapshotId)file.setContent(JSON.stringify(snapshot));
  const now=Date.now();if(invite&&invite.email!==email){delete invite.sentAt;delete invite.sending;}
- invite={...(invite||{}),company,email,grant:'schema:'+id,createdAt:invite?.createdAt||now,expiresAt:now+30*86400000,requirementSnapshotId:file.getId(),requirementRevision:definition.revision,submissionFolderId:match[1],deliveryStage:stage,signature};
+ invite={...(invite||{}),company,email,grant:'schema:'+id,createdAt:invite?.createdAt||now,expiresAt:now+30*86400000,requirementSnapshotId:file.getId(),requirementRevision:definition.revision,submissionFolderId:match[1],deliveryStage:stage};
  if(!invite.prefillFileId)invite.prefill={...(invite.prefill||{}),company,email};
  ensureRequirementSpreadsheet_(invite,snapshot,folder);writeGrantInvitation_(token,invite);const config=JSON.stringify({token});p.setProperty(key,config);p.setProperty('GUIDELINE_DELIVERY_LAST_'+id+'_'+stage,config);return guidelineDeliveryResult_(token,invite);
  }finally{lock.releaseLock();}
@@ -620,16 +619,5 @@ function ensureHeadOfficeGender(fields){
  }
  }
  return fields;
-}
-
-
-function validateGuidelineSignature_(input,fields,previous){
- if(input.signatureUrl===undefined&&input.signatureFieldId===undefined)return previous||null;
- const url=String(input.signatureUrl||'').trim(),fieldId=String(input.signatureFieldId||'').trim();
- if(!url&&!fieldId)return null;
- if(!url||!fieldId)throw Error('電子署名を利用する場合は、対象の書類と署名専用URLの両方を指定してください。');
- if(url.length>2048||!/^https:\/\/[^\/\s@?#]+(?:[\/?#][^\s<>"]*)?$/.test(url))throw Error('電子署名URLにはhttpsの署名専用リンクを指定してください。');
- if(!fields.some(f=>f.id===fieldId&&f.enabled&&!f.removed&&f.type==='file'))throw Error('電子署名の対象には、使用する提出PDFの項目を選択してください。');
- return {fieldId,url};
 }
 

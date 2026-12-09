@@ -227,11 +227,3 @@ test('office set is one editor item and moves and deletes as one unit without ch
  itemRows(nodes.get('guideline-items'))[0].children[0].children.find(b=>b.textContent==='削除').onclick();assert.equal(nodes.get('guideline-count').textContent,'1項目');
  await nodes.get('guideline-save').onclick();const after=calls.filter(c=>c.name==='saveRequirementForm').at(-1).args[0].fields;assert(before.every(id=>after.some(f=>f.id===id&&f.removed)));
 });
-test('signature settings are per company, submitted explicitly and cleared when switching companies',async()=>{
- const {nodes,calls,drop}=simpleGuidelinePage({analyzeGuidelineWithoutPaidAi:{fields:[{id:'consent',label:'同意書',type:'file',enabled:true,stages:['application']}] }});
- nodes.get('guideline-title').value='助成金';nodes.get('guideline-year').value='R8';await drop([{name:'要項.pdf',size:100}]);await nodes.get('guideline-form').handlers.submit({preventDefault(){}});
- nodes.get('delivery-company').value='会社A';nodes.get('delivery-email').value='a@example.test';nodes.get('delivery-folder').value='https://drive.google.com/drive/folders/destination';nodes.get('delivery-sign-field').value='consent';nodes.get('delivery-sign-url').value='https://sign.example.test/companyA';
- await nodes.get('guideline-delivery-form').handlers.submit({preventDefault(){}});
- const settings=calls.find(c=>c.name==='saveGuidelineDelivery').args[0];assert.equal(settings.signatureFieldId,'consent');assert.equal(settings.signatureUrl,'https://sign.example.test/companyA');
- await nodes.get('delivery-company').handlers.input();assert.equal(nodes.get('delivery-sign-url').value,'');assert.equal(nodes.get('delivery-sign-field').value,'');
-});
