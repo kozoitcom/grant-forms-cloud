@@ -193,22 +193,34 @@ function createOfficeList(container,hidden,maxRows,onChange){
  return {setDisabled(value){if(locked!==value){locked=value;draw();}}};
 }
 
+
+function createWorkerDropdown(root,input,required,onChange){
+ const initial=String(input.value||'');input.type='hidden';
+ const select=document.createElement('select'),custom=document.createElement('input');select.id=input.id+'_count';select.add(new Option('選択',''));for(let n=0;n<=1000;n++)select.add(new Option(String(n),String(n)));select.add(new Option('1001人以上','custom'));
+ custom.type='number';custom.min='1001';custom.max='999999';custom.step='1';custom.placeholder='人数';
+ select.value=initial&&Number(initial)>1000?'custom':initial;custom.value=select.value==='custom'?initial:'';root.append(select,custom);
+ let locked=false;
+ function sync(){custom.hidden=select.value!=='custom';custom.disabled=locked||custom.hidden;custom.required=!!required&&!custom.disabled;select.disabled=locked;select.required=!!required&&!locked;input.value=select.value==='custom'?custom.value:select.value;}
+ select.addEventListener('change',()=>{sync();onChange();});custom.addEventListener('input',()=>{sync();onChange();});sync();
+ return {setDisabled(value){locked=value;sync();}};
+}
+
 function renderCreatedFields(definition){
  const root=el('guideline-preview');root.replaceChildren();
  el('guideline-created-title').textContent=(activeStage==='results'?'実績報告':'申請')+'の入力項目';
  const heading=document.createElement('h4');heading.textContent=[definition.year,definition.title].filter(Boolean).join(' ');root.append(heading);
  const form=document.createElement('form');form.addEventListener('submit',e=>e.preventDefault());root.append(form);const controls=new Map();
  const fields=orderedFields(definition.fields||result.fields).filter(f=>!f.removed&&f.enabled!==false&&(f.stages||['application']).includes(activeStage));
- const officeMembers=officeSectionMembers(fields);let officeContainer=null;let previousGroup=null;for(const f of fields){
+ const officeMembers=officeSectionMembers(fields);let officeContainer=null,workerRow=null;let previousGroup=null;for(const f of fields){
  const group=isDocument(f)||f.documentChoiceFor?'必要書類':'記入項目';if(group!==previousGroup){const heading=document.createElement('h3');heading.textContent=group;form.append(heading);previousGroup=group;}
  const row=document.createElement('div');row.style.cssText='margin:18px 0;padding:16px;background:white;border:1px solid #d7e3e5;border-radius:8px';
  const label=document.createElement('label');label.textContent=f.label+(f.required?'（必須）':'');label.htmlFor='created-'+f.id;
  const input=document.createElement(f.type==='textarea'?'textarea':f.type==='select'?'select':'input');input.id='created-'+f.id;
  if(f.type==='select'){input.add(new Option('選択してください',''));for(const option of f.options||[])input.add(new Option(option,option));}
  else if(f.type!=='textarea'){input.type=f.type==='office_list'?'hidden':['file','file_word','file_excel'].includes(f.type)?'file':f.type==='number'?'number':f.type==='date'?'date':f.type==='email'?'email':f.type==='checkbox'?'checkbox':'text';if(f.type==='checkbox')input.style.width='auto';if(input.type==='file')input.accept=f.type==='file_word'?'.docx,.doc':f.type==='file_excel'?'.xlsx,.xls':'.pdf';}
- if(f.wholeWorkers){input.min='0';input.max='999999';input.step='1';}if(f.type==='textarea')input.rows=4;input.required=!!f.required;row.append(label,input);if(f.help){const help=document.createElement('p');help.textContent=f.help;help.style.cssText='white-space:pre-wrap;font-size:14px;margin-top:8px';row.append(help);}if(officeMembers.has(f.id)){if(!officeContainer){officeContainer=document.createElement('fieldset');const legend=document.createElement('legend');legend.textContent='本店・事業所情報';officeContainer.append(legend);form.append(officeContainer);}officeContainer.append(row);}else form.append(row);controls.set(f.id,{input,row,field:f});if(f.type==='office_list')controls.get(f.id).office=createOfficeList(row,input,f.officeMaxRows||20,visibility);
+ if(f.wholeWorkers){input.min='0';input.max='999999';input.step='1';}if(f.type==='textarea')input.rows=4;input.required=!!f.required;row.append(label,input);if(f.help&&!f.genderRole){const help=document.createElement('p');help.textContent=f.help;help.style.cssText='white-space:pre-wrap;font-size:14px;margin-top:8px';row.append(help);}if(officeMembers.has(f.id)){if(!officeContainer){officeContainer=document.createElement('fieldset');const legend=document.createElement('legend');legend.textContent='本店・事業所情報';officeContainer.append(legend);form.append(officeContainer);}if(f.genderRole){if(!workerRow){workerRow=document.createElement('div');workerRow.style.cssText='display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px';officeContainer.append(workerRow);}label.textContent=({total:'労働者数',male:'男性',female:'女性'}[f.genderRole]||f.label)+'（人）'+(f.required?' *':'');row.style.cssText='margin:8px 0;min-width:0';workerRow.append(row);}else officeContainer.append(row);}else form.append(row);controls.set(f.id,{input,row,field:f});if(f.genderRole){controls.get(f.id).worker=createWorkerDropdown(row,input,f.required,visibility);label.htmlFor=input.id+'_count';}if(f.type==='office_list')controls.get(f.id).office=createOfficeList(row,input,f.officeMaxRows||20,visibility);
  }
- function visibility(){for(const {input,row,field,office}of controls.values()){const source=field.condition&&controls.get(field.condition.field)?.input;const value=source?.type==='checkbox'?(source.checked?'true':''):source?.value;const visible=!field.condition||String(value??'')===field.condition.equals;row.hidden=!visible;if(office)office.setDisabled(!visible);input.disabled=!visible;input.required=visible&&!!field.required;}if(officeContainer)officeContainer.hidden=![...controls.values()].some(c=>officeMembers.has(c.field.id)&&!c.row.hidden);}
+ function visibility(){for(const {input,row,field,office,worker}of controls.values()){const source=field.condition&&controls.get(field.condition.field)?.input;const value=source?.type==='checkbox'?(source.checked?'true':''):source?.value;const visible=!field.condition||String(value??'')===field.condition.equals;row.hidden=!visible;if(office)office.setDisabled(!visible);if(worker)worker.setDisabled(!visible);input.disabled=!visible;input.required=visible&&!!field.required;}if(officeContainer)officeContainer.hidden=![...controls.values()].some(c=>officeMembers.has(c.field.id)&&!c.row.hidden);}
  for(const {input}of controls.values()){input.addEventListener('change',visibility);input.addEventListener('input',visibility);}visibility();
  if(!fields.length){const p=document.createElement('p');p.textContent='この区分の項目がありません。「項目を追加」で登録してください。';root.append(p);}
  root.hidden=false;el('guideline-inline-preview').hidden=false;

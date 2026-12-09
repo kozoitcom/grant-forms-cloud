@@ -56,3 +56,9 @@ test('office section renders as a single frame while keeping saved values and fi
  const group=root.children[0];assert.equal(group.children[0].textContent,'本店・事業所情報');assert.equal(group.children[1].children[1].value,'東京都江東区');assert.equal(group.children[2].children[1].checked,true);
  p.get('save-draft-top').onclick();assert.equal(JSON.parse(p.get('answers').elements.answersJson.value).head,'東京都江東区');
 });
+test('worker counts are three dropdowns in one row and preserve saved and large values',()=>{
+ const fields=['total','male','female'].map((role,index)=>({id:role,label:role,type:'number',enabled:true,officeSection:true,genderRole:role,genderTotalField:'total',required:true}));
+ const p=page(false,{fields},{values:{total:'3',male:'2',female:'1'}}),group=p.get('fields').children[0],line=group.children[1];assert.equal(line.children.length,3);assert(line.style.cssText.includes('repeat(3'));
+ const male=line.children[1].children[3];assert.equal(male.tagName,'SELECT');assert.equal(male.value,'2');male.value='1';male.events.change();p.get('save-draft-top').onclick();assert.equal(JSON.parse(p.get('answers').elements.answersJson.value).male,'1');
+ male.value='custom';male.events.change();const custom=line.children[1].children[4];custom.value='1200';custom.events.input();assert.equal(line.children[1].children[1].value,'1200');
+});
