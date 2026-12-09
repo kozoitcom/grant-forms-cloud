@@ -84,8 +84,24 @@ function moveEditorItem(data,field,delta){
  const i=units.findIndex(u=>u.some(x=>x.id===field.id)),a=units[i],b=units[i+delta];if(!a||!b||isDocument(a[0])!==isDocument(b[0]))return;
  const ids=new Set([...a,...b].map(x=>x.id));data.fields=data.fields.flatMap(f=>f.id===a[0].id?b:f.id===b[0].id?a:ids.has(f.id)?[]:[f]);edited();show(data);
 }
+
+function ensureHeadOfficeGender(fields){
+ const totals=fields.filter(f=>!f.removed&&f.enabled!==false&&f.label==='登記上の本店の労働者数');
+ if(!fields.some(f=>f.source==='事業所一覧セット'))return fields;
+ for(const total of totals){
+ total.genderRole='total';total.genderTotalField=total.id;total.wholeWorkers=true;
+ let index=fields.indexOf(total)+1;
+ for(const [role,label]of [['male','登記上の本店の男性労働者数'],['female','登記上の本店の女性労働者数']]){
+ let f=fields.find(f=>!f.removed&&f.label===label&&JSON.stringify(f.stages||['application'])===JSON.stringify(total.stages||['application']));
+ if(!f){let id=total.id.slice(0,52)+'_'+role,n=2;while(fields.some(x=>x.id===id))id=total.id.slice(0,48)+'_'+role+'_'+n++;f={id,label,type:'number',required:total.required,enabled:true,options:[],stages:[...(total.stages||['application'])],source:'事業所一覧セット',help:'0以上の整数で入力してください。該当者がいない場合は0。男性・女性の合計を労働者数に合わせてください。',condition:total.condition?{...total.condition}:null};fields.splice(index++,0,f);}
+ f.wholeWorkers=true;f.genderRole=role;f.genderTotalField=total.id;
+ }
+ }
+ return fields;
+}
+
 function show(data){
- data.fields=orderedFields(migrateOldDocumentQuestions(data.fields));const list=el('guideline-items'),inputActions=el('guideline-input-actions'),documentActions=el('guideline-document-actions');list.replaceChildren();let count=0,lastGroup='記入項目';const inputHeading=document.createElement('h3');inputHeading.textContent='記入項目';list.append(inputHeading);
+ data.fields=orderedFields(ensureHeadOfficeGender(migrateOldDocumentQuestions(data.fields)));const list=el('guideline-items'),inputActions=el('guideline-input-actions'),documentActions=el('guideline-document-actions');list.replaceChildren();let count=0,lastGroup='記入項目';const inputHeading=document.createElement('h3');inputHeading.textContent='記入項目';list.append(inputHeading);
  const officeMembers=officeSectionMembers(data.fields.filter(belongs));let officeRoot=null;const officeFields=data.fields.filter(f=>belongs(f)&&officeMembers.has(f.id));
  const addControl=(parent,title,control)=>{const label=document.createElement('label');label.append(title,control);parent.append(label);};
  for(const [i,f] of data.fields.entries()){if(!belongs(f))continue;const group=isDocument(f)?'必要書類':'記入項目';if(group!==lastGroup){list.append(inputActions);const heading=document.createElement('h3');heading.textContent=group;list.append(heading);lastGroup=group;}const inOffice=officeMembers.has(f.id);if(!inOffice||!officeRoot)count++;

@@ -223,7 +223,7 @@ test('office set is one editor item and moves and deletes as one unit without ch
  nodes.get('guideline-office-add').onclick();assert.equal(itemRows(nodes.get('guideline-items')).length,2);assert.equal(nodes.get('guideline-count').textContent,'2項目');
  let group=itemRows(nodes.get('guideline-items'))[1];assert(group.children[1].children[0].textContent.includes('本店・事業所情報'));
  group.children[0].children.find(b=>b.textContent==='↑').onclick();group=itemRows(nodes.get('guideline-items'))[0];assert(group.children[1].children[0].textContent.includes('本店・事業所情報'));
- await nodes.get('guideline-save').onclick();const before=calls.filter(c=>c.name==='saveRequirementForm').at(-1).args[0].fields.filter(f=>f.source==='事業所一覧セット').map(f=>f.id);assert.equal(before.length,8);
+ await nodes.get('guideline-save').onclick();const before=calls.filter(c=>c.name==='saveRequirementForm').at(-1).args[0].fields.filter(f=>f.source==='事業所一覧セット').map(f=>f.id);assert.equal(before.length,10);
  itemRows(nodes.get('guideline-items'))[0].children[0].children.find(b=>b.textContent==='削除').onclick();assert.equal(nodes.get('guideline-count').textContent,'1項目');
  await nodes.get('guideline-save').onclick();const after=calls.filter(c=>c.name==='saveRequirementForm').at(-1).args[0].fields;assert(before.every(id=>after.some(f=>f.id===id&&f.removed)));
 });

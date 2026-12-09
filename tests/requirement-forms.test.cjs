@@ -250,3 +250,11 @@ test('office lists validate complete rows, integer workers and conditionally req
  const condition=ctx.requirementFields_([field({id:'exists',type:'select',options:['ある','ない']}),{...f,condition:{field:'exists',equals:'ある'}}]);
  assert.equal(ctx.requirementAnswers_(condition,{exists:'ない'}).offices,undefined);
 });
+test('head-office worker counts include male and female values and require matching totals',()=>{
+ const {ctx}=harness(),fields=ctx.requirementFields_([field({id:'workers',label:'登記上の本店の労働者数',type:'number',source:'事業所一覧セット'})]);
+ assert.equal(fields.length,3);const male=fields.find(f=>f.genderRole==='male'),female=fields.find(f=>f.genderRole==='female');
+ const raw={workers:'5',[male.id]:'3',[female.id]:'2'};assert.equal(ctx.requirementAnswers_(fields,raw)[male.id],'3');
+ assert.throws(()=>ctx.requirementAnswers_(fields,{...raw,[female.id]:'1'}),/合計/);
+ assert.throws(()=>ctx.requirementAnswers_(fields,{...raw,[male.id]:'-1'}),/整数/);
+ assert.equal(ctx.requirementFields_(fields).length,3);
+});

@@ -12,7 +12,7 @@ function requirementFile_(id) {
 }
 function requirementRead_(id){return JSON.parse(requirementFile_(id).getBlob().getDataAsString('UTF-8'));}
 function requirementFields_(fields) {
-  fields=prepareDocumentAlternatives_(fields);
+  fields=prepareDocumentAlternatives_(Array.isArray(fields)?ensureHeadOfficeGender(fields.map(f=>({...f}))):fields);
   if(!Array.isArray(fields)||fields.length>300)throw new Error('項目は300件以内にしてください。');
   const ids=new Set();
   const result=fields.map(f=>{
@@ -23,7 +23,7 @@ function requirementFields_(fields) {
     if(options.length>100||options.some(x=>!x||x.length>180)||new Set(options).size!==options.length||(type==='select'&&!options.length))throw new Error('選択肢を重複なく入力してください。');
     const condition=f.condition?{field:String(f.condition.field||''),equals:String(f.condition.equals??'')}:null;
     const stages=f.stages===undefined?['application']:f.stages;if(!Array.isArray(stages)||stages.some(s=>!['application','implementation','results'].includes(s)))throw new Error('申請・取組・実績の選択を確認してください。');
-    return {id,label,type,options,stages:f.removed?[]:[...new Set(stages)],removed:f.removed===true,required:!!f.required,enabled:!f.removed&&f.enabled!==false,help:String(f.help||'').slice(0,1000),source:String(f.source||'').slice(0,1000),target:String(f.target||'').slice(0,1000),sameAsHeadOffice:f.sameAsHeadOffice===true,wholeWorkers:f.wholeWorkers===true,officeMaxRows:f.type==='office_list'?Math.min(20,Math.max(1,Number(f.officeMaxRows)||20)):undefined,alternativeTo:String(f.alternativeTo||''),allowNotApplicable:f.allowNotApplicable===true,documentChoiceFor:String(f.documentChoiceFor||''),condition};
+    return {id,label,type,options,stages:f.removed?[]:[...new Set(stages)],removed:f.removed===true,required:!!f.required,enabled:!f.removed&&f.enabled!==false,help:String(f.help||'').slice(0,1000),source:String(f.source||'').slice(0,1000),target:String(f.target||'').slice(0,1000),genderRole:['total','male','female'].includes(f.genderRole)?f.genderRole:'',genderTotalField:String(f.genderTotalField||''),sameAsHeadOffice:f.sameAsHeadOffice===true,wholeWorkers:f.wholeWorkers===true,officeMaxRows:f.type==='office_list'?Math.min(20,Math.max(1,Number(f.officeMaxRows)||20)):undefined,alternativeTo:String(f.alternativeTo||''),allowNotApplicable:f.allowNotApplicable===true,documentChoiceFor:String(f.documentChoiceFor||''),condition};
   });
   for(const f of result)if(f.condition&&(!ids.has(f.condition.field)||f.condition.field===f.id||result.find(x=>x.id===f.condition.field)?.condition))throw new Error('表示条件は条件を持たない別の項目を指定してください。');
   for(const f of result)if(f.condition&&['file','file_word','file_excel'].includes(f.type)&&!f.removed&&f.enabled){
@@ -105,6 +105,12 @@ function requirementAnswers_(fields,raw){
     if(v&&f.type==='email'&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v))throw new Error(f.label+'を確認してください。');
     if(v&&f.type==='select'&&!f.options.includes(v))throw new Error(f.label+'の選択肢を確認してください。');
     if(v&&f.type==='checkbox'&&v!=='true')throw new Error(f.label+'を確認してください。');out[f.id]=v;
+  }
+  for(const total of fields.filter(f=>f.genderRole==='total'&&active(f))){
+   const members=fields.filter(f=>f.genderTotalField===total.id&&['male','female'].includes(f.genderRole)&&active(f));
+   if(members.length===2&&out[total.id]!==undefined&&members.every(f=>out[f.id]!==undefined&&out[f.id]!=='')){
+   if(Number(out[total.id])!==members.reduce((sum,f)=>sum+Number(out[f.id]),0))throw Error('登記上の本店の男性・女性の人数の合計を、労働者数に合わせてください。');
+   }
   }return out;
 }
 /** Backward-compatible text-only draft endpoint; preserve any stored attachments. */
@@ -597,5 +603,21 @@ function validateOfficeList_(value,field){
  let rows;try{rows=JSON.parse(value||'[]');}catch(_){throw Error(field.label+'の事業所一覧を確認してください。');}
  if(!Array.isArray(rows)||rows.length>(field.officeMaxRows||20)||field.required&&!rows.length)throw Error(field.label+'の事業所を1件以上、'+(field.officeMaxRows||20)+'件以内で入力してください。');
  return JSON.stringify(rows.map(row=>{if(!row||typeof row!=='object')throw Error(field.label+'の入力を確認してください。');const name=String(row.name||'').trim(),address=String(row.address||'').trim(),workers=String(row.workers??'').trim();if(!name||name.length>200||!address||address.length>500||!/^\d+$/.test(workers)||Number(workers)>999999)throw Error(field.label+'：事業所名・所在地・0以上の整数の労働者数を入力してください。');return {name,address,workers:Number(workers)};}));
+}
+
+
+function ensureHeadOfficeGender(fields){
+ const totals=fields.filter(f=>!f.removed&&f.enabled!==false&&f.label==='登記上の本店の労働者数');
+ if(!fields.some(f=>f.source==='事業所一覧セット'))return fields;
+ for(const total of totals){
+ total.genderRole='total';total.genderTotalField=total.id;total.wholeWorkers=true;
+ let index=fields.indexOf(total)+1;
+ for(const [role,label]of [['male','登記上の本店の男性労働者数'],['female','登記上の本店の女性労働者数']]){
+ let f=fields.find(f=>!f.removed&&f.label===label&&JSON.stringify(f.stages||['application'])===JSON.stringify(total.stages||['application']));
+ if(!f){let id=total.id.slice(0,52)+'_'+role,n=2;while(fields.some(x=>x.id===id))id=total.id.slice(0,48)+'_'+role+'_'+n++;f={id,label,type:'number',required:total.required,enabled:true,options:[],stages:[...(total.stages||['application'])],source:'事業所一覧セット',help:'0以上の整数で入力してください。該当者がいない場合は0。男性・女性の合計を労働者数に合わせてください。',condition:total.condition?{...total.condition}:null};fields.splice(index++,0,f);}
+ f.wholeWorkers=true;f.genderRole=role;f.genderTotalField=total.id;
+ }
+ }
+ return fields;
 }
 
