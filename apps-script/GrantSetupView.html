@@ -52,17 +52,17 @@ function belongs(f){return !f.documentChoiceFor&&!f.removed&&(f.stages||['applic
 function documentConditionEditor(root,field,data,addControl){
  const box=document.createElement('fieldset'),legend=document.createElement('legend');legend.textContent='書類の提出方法';box.append(legend);root.append(box);
  const method=document.createElement('select');method.add(new Option('通常の提出','normal'));method.add(new Option('他の書類の代わりに提出','alternative'));method.value=field.alternativeTo?'alternative':'normal';addControl(box,'提出方法',method);
- method.onchange=()=>{if(busy)return;field.alternativeTo=method.value==='alternative'?'__select__':'';field.condition=null;edited();show(data);};
- if(field.alternativeTo){
+ const alternative=document.createElement('div'),normal=document.createElement('div');box.append(alternative,normal);
  const base=document.createElement('select');base.add(new Option('元の書類を選択',''));
- for(const [i,f]of data.fields.entries())if(isDocument(f)&&f.id!==field.id&&!f.alternativeTo&&!f.removed&&f.enabled!==false&&JSON.stringify([...(f.stages||['application'])].sort())===JSON.stringify([...(field.stages||['application'])].sort()))base.add(new Option(f.label,f.id));
- base.value=field.alternativeTo==='__select__'?'':field.alternativeTo;addControl(box,'この書類がない場合に提出（元の書類）',base);
- base.onchange=()=>{if(busy)return;field.alternativeTo=base.value||'__select__';field.condition=null;edited();show(data);};
- const note=document.createElement('p');note.textContent='申請者は元の書類とこの書類から、提出する方を選びます。「必須」は書類の組み合わせ全体に適用します。';box.append(note);
- }else{
- const allow=document.createElement('input');allow.type='checkbox';allow.style.width='auto';allow.checked=!!field.allowNotApplicable;allow.onchange=()=>{field.allowNotApplicable=allow.checked;edited();};addControl(box,'代替書類と組み合わせたとき「対象外」を許可する',allow);
- const note=document.createElement('p');note.textContent='代替書類がある場合は、その書類側で「他の書類の代わりに提出」を選び、この書類を指定してください。記入項目に質問は追加されません。';box.append(note);
- }
+ for(const f of data.fields)if(isDocument(f)&&f.id!==field.id&&!f.alternativeTo&&!f.removed&&f.enabled!==false&&JSON.stringify([...(f.stages||['application'])].sort())===JSON.stringify([...(field.stages||['application'])].sort()))base.add(new Option(f.label,f.id));
+ base.value=field.alternativeTo==='__select__'?'':field.alternativeTo||'';addControl(alternative,'この書類がない場合に提出（元の書類）',base);
+ const note=document.createElement('p');note.textContent='申請者は元の書類とこの書類から、提出する方を選びます。「必須」は書類の組み合わせ全体に適用します。';alternative.append(note);
+ const allow=document.createElement('input');allow.type='checkbox';allow.style.width='auto';allow.checked=!!field.allowNotApplicable;allow.onchange=()=>{if(busy)return;field.allowNotApplicable=allow.checked;edited();};addControl(normal,'代替書類と組み合わせたとき「対象外」を許可する',allow);
+ const explanation=document.createElement('p');explanation.textContent='代替書類がある場合は、その書類側で「他の書類の代わりに提出」を選び、この書類を指定してください。記入項目に質問は追加されません。';normal.append(explanation);
+ function visibility(){alternative.hidden=!field.alternativeTo;normal.hidden=!!field.alternativeTo;}
+ method.onchange=()=>{if(busy)return;field.alternativeTo=method.value==='alternative'?(base.value||'__select__'):'';field.condition=null;visibility();edited();};
+ base.onchange=()=>{if(busy)return;field.alternativeTo=base.value||'__select__';field.condition=null;edited();};
+ visibility();
 }
 
 

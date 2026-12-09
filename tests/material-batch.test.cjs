@@ -206,7 +206,9 @@ test('document editor pairs an alternative with a document without adding an inp
  nodes.get('guideline-title').value='助成金';nodes.get('guideline-year').value='R8';await drop([{name:'要項.pdf',size:100}]);await nodes.get('guideline-form').handlers.submit({preventDefault(){}});
  const editor=()=>itemRows(nodes.get('guideline-items'))[1].children[1].children.find(n=>n.tagName==='fieldset');
  const method=editor().children[1].children[1];method.value='alternative';method.onchange();
- const base=editor().children[2].children[1];base.value='doc';base.onchange();
+ const rowBefore=itemRows(nodes.get('guideline-items'))[1];rowBefore.children[1].open=true;
+ const base=editor().children[2].children[0].children[1];base.value='doc';base.onchange();
+ assert.equal(itemRows(nodes.get('guideline-items'))[1],rowBefore);assert.equal(rowBefore.children[1].open,true);
  await nodes.get('guideline-save').onclick();const fields=calls.find(c=>c.name==='saveRequirementForm').args[0].fields;
  assert.equal(fields.length,2);assert.equal(fields[1].alternativeTo,'doc');assert(!fields.some(f=>f.type==='select'));
 });
