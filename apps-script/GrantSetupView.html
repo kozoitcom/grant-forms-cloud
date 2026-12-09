@@ -100,11 +100,17 @@ el('guideline-add').onclick=()=>addField(false);
 
 el('guideline-office-add').onclick=()=>{
  if(busy||!result)return;
- if(result.fields.some(f=>!f.removed&&f.source==='事業所一覧セット'&&(f.stages||[]).includes(activeStage))){el('guideline-save-status').textContent='この区分には事業所一覧が追加されています。一覧内で編集してください。';return;}
+ const existing=result.fields.find(f=>!f.removed&&f.source==='事業所一覧セット'&&(f.stages||[]).includes(activeStage));
+ const hasLabel=pattern=>result.fields.some(f=>!f.removed&&f.enabled!==false&&(f.stages||['application']).includes(activeStage)&&pattern.test(f.label));
+ const additions=[],headPrefix='head_'+crypto.randomUUID().replace(/-/g,'').slice(0,20)+'_';
+ if(!hasLabel(/^登記上の本店所在地$/))additions.push({id:headPrefix+'address',label:'登記上の本店所在地',type:'text',enabled:true,required:true,options:[],stages:[activeStage],source:'事業所一覧セット',help:'登記上の本店の所在地を入力してください。',condition:null});
+ if(!hasLabel(/^登記上の本店の労働者数$/))additions.push({id:headPrefix+'workers',label:'登記上の本店の労働者数',type:'number',enabled:true,required:true,options:[],stages:[activeStage],source:'事業所一覧セット',help:'0以上の整数で入力してください。該当者がいない場合は0と入力してください。',condition:null,wholeWorkers:true});
+ if(existing){let converted=false;for(const q of result.fields.filter(f=>f.source==='事業所一覧セット'&&/_hq_same$/.test(f.id)&&(f.stages||[]).includes(activeStage))){if(q.type!=='checkbox'){q.type='checkbox';q.label='本社機能を持つ事業所は登記上の本店と同じ';q.options=[];q.required=false;q.sameAsHeadOffice=true;for(const f of result.fields)if(f.condition?.field===q.id)f.condition.equals='';converted=true;}}if(additions.length||converted){const index=result.fields.indexOf(existing);result.fields.splice(index,0,...additions);edited();show(result);el('guideline-save-status').textContent='登記上の本店の不足項目を追加しました。項目を保存してください。';}else el('guideline-save-status').textContent='この区分には事業所一覧が追加されています。一覧内で編集してください。';return;}
+ result.fields.push(...additions);
  const prefix='office_'+crypto.randomUUID().replace(/-/g,'').slice(0,20)+'_';
  const add=(key,label,type,extra={})=>result.fields.push({id:prefix+key,label,type,enabled:true,required:true,help:'',options:[],stages:[activeStage],source:'事業所一覧セット',target:'',condition:null,...extra});
- add('hq_same','本社機能を持つ事業所は登記上の本店と同じですか？','select',{options:['同じ','異なる']});
- add('hq','本社機能を持つ事業所','office_list',{officeMaxRows:1,condition:{field:prefix+'hq_same',equals:'異なる'},help:'本店と異なる場合のみ入力してください。'});
+ add('hq_same','本社機能を持つ事業所は登記上の本店と同じ','checkbox',{required:false,sameAsHeadOffice:true});
+ add('hq','本社機能を持つ事業所','office_list',{officeMaxRows:1,condition:{field:prefix+'hq_same',equals:''},help:'本店と異なる場合のみ入力してください。'});
  add('tokyo_exists','その他の都内事業所はありますか？','select',{options:['ない','ある']});
  add('tokyo','その他の都内事業所','office_list',{officeMaxRows:20,condition:{field:prefix+'tokyo_exists',equals:'ある'},help:'登記上の本店・本社機能を持つ事業所を除いて入力してください。様式の行数を超える場合は別紙の扱いを確認してください。'});
  add('outside_exists','都外事業所はありますか？','select',{options:['ない','ある']});
@@ -158,7 +164,7 @@ function renderCreatedFields(definition){
  const input=document.createElement(f.type==='textarea'?'textarea':f.type==='select'?'select':'input');input.id='created-'+f.id;
  if(f.type==='select'){input.add(new Option('選択してください',''));for(const option of f.options||[])input.add(new Option(option,option));}
  else if(f.type!=='textarea'){input.type=f.type==='office_list'?'hidden':['file','file_word','file_excel'].includes(f.type)?'file':f.type==='number'?'number':f.type==='date'?'date':f.type==='email'?'email':f.type==='checkbox'?'checkbox':'text';if(f.type==='checkbox')input.style.width='auto';if(input.type==='file')input.accept=f.type==='file_word'?'.docx,.doc':f.type==='file_excel'?'.xlsx,.xls':'.pdf';}
- if(f.type==='textarea')input.rows=4;input.required=!!f.required;row.append(label,input);if(f.help){const help=document.createElement('p');help.textContent=f.help;help.style.cssText='white-space:pre-wrap;font-size:14px;margin-top:8px';row.append(help);}form.append(row);controls.set(f.id,{input,row,field:f});if(f.type==='office_list')controls.get(f.id).office=createOfficeList(row,input,f.officeMaxRows||20,visibility);
+ if(f.wholeWorkers){input.min='0';input.max='999999';input.step='1';}if(f.type==='textarea')input.rows=4;input.required=!!f.required;row.append(label,input);if(f.help){const help=document.createElement('p');help.textContent=f.help;help.style.cssText='white-space:pre-wrap;font-size:14px;margin-top:8px';row.append(help);}form.append(row);controls.set(f.id,{input,row,field:f});if(f.type==='office_list')controls.get(f.id).office=createOfficeList(row,input,f.officeMaxRows||20,visibility);
  }
  function visibility(){for(const {input,row,field,office}of controls.values()){const source=field.condition&&controls.get(field.condition.field)?.input;const value=source?.type==='checkbox'?(source.checked?'true':''):source?.value;const visible=!field.condition||String(value??'')===field.condition.equals;row.hidden=!visible;if(office)office.setDisabled(!visible);input.disabled=!visible;input.required=visible&&!!field.required;}}
  for(const {input}of controls.values()){input.addEventListener('change',visibility);input.addEventListener('input',visibility);}visibility();

@@ -215,6 +215,6 @@ test('document editor pairs an alternative with a document without adding an inp
 test('office set is available for any grant and includes independent stage conditions',async()=>{
  const {nodes,calls,drop}=simpleGuidelinePage();nodes.get('guideline-title').value='別の助成金';nodes.get('guideline-year').value='R9';await drop([{name:'要項.pdf',size:100}]);await nodes.get('guideline-form').handlers.submit({preventDefault(){}});
  nodes.get('guideline-office-add').onclick();await nodes.get('guideline-save').onclick();
- const fields=calls.filter(c=>c.name==='saveRequirementForm').at(-1).args[0].fields,lists=fields.filter(f=>f.type==='office_list');assert.equal(lists.length,3);assert.equal(lists[0].officeMaxRows,1);assert.equal(lists[1].condition.equals,'ある');assert.equal(fields.find(f=>f.id===lists[0].condition.field).options.join(','),'同じ,異なる');
+ const fields=calls.filter(c=>c.name==='saveRequirementForm').at(-1).args[0].fields,lists=fields.filter(f=>f.type==='office_list');assert.equal(lists.length,3);assert(fields.some(f=>f.label==='登記上の本店所在地'));assert(fields.some(f=>f.label==='登記上の本店の労働者数'&&f.wholeWorkers));assert.equal(lists[0].officeMaxRows,1);assert.equal(lists[1].condition.equals,'ある');assert.equal(fields.find(f=>f.id===lists[0].condition.field).type,'checkbox');assert.equal(fields.find(f=>f.id===lists[0].condition.field).required,false);assert.equal(lists[0].condition.equals,'');
  nodes.get('guideline-office-add').onclick();assert(nodes.get('guideline-save-status').textContent.includes('追加されています'));
 });
