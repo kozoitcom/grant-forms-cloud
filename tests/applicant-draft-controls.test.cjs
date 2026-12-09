@@ -62,3 +62,10 @@ test('worker counts are three dropdowns in one row and preserve saved and large 
  const male=line.children[1].children[3];assert.equal(male.tagName,'SELECT');assert.equal(male.value,'2');male.value='1';male.events.change();p.get('save-draft-top').onclick();assert.equal(JSON.parse(p.get('answers').elements.answersJson.value).male,'1');
  male.value='custom';male.events.change();const custom=line.children[1].children[4];custom.value='1200';custom.events.input();assert.equal(line.children[1].children[1].value,'1200');
 });
+test('only the configured company document shows the external signature link and keeps PDF upload',()=>{
+ const fields=[{id:'consent',label:'同意書',type:'file',enabled:true},{id:'other',label:'証明書',type:'file',enabled:true}];
+ const p=page(false,{fields},{signature:{fieldId:'consent',url:'https://sign.example.test/companyA'}}),rows=p.get('fields').children;
+ const link=rows[0].children.find(c=>c.tagName==='A');assert.equal(link.href,'https://sign.example.test/companyA');assert.equal(link.target,'_blank');assert.equal(rows[0].children[1].accept,'.pdf');
+ assert(!rows[1].children.some(c=>c.tagName==='A'));
+ const q=page(false,{fields});assert(!q.get('fields').children[0].children.some(c=>c.tagName==='A'));
+});

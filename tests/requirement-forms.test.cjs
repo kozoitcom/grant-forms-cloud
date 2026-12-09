@@ -258,3 +258,13 @@ test('head-office worker counts include male and female values and require match
  assert.throws(()=>ctx.requirementAnswers_(fields,{...raw,[male.id]:'-1'}),/整数/);
  assert.equal(ctx.requirementFields_(fields).length,3);
 });
+test('company-specific signature configuration is optional, validates URLs and can be removed',()=>{
+ const {ctx}=harness(),fields=[field({id:'consent',label:'同意書',type:'file',enabled:true})];
+ const settings={signatureFieldId:'consent',signatureUrl:'https://sign.example.test/sign/companyA?token=abc'};
+ const result=ctx.validateGuidelineSignature_(settings,fields);assert.equal(result.fieldId,'consent');assert.equal(result.url,settings.signatureUrl);
+ assert.equal(ctx.validateGuidelineSignature_({},fields,result),result);
+ assert.equal(ctx.validateGuidelineSignature_({signatureFieldId:'',signatureUrl:''},fields,result),null);
+ for(const url of ['javascript:alert(1)','http://example.test','https://user@example.test/path','https://example.test/a b'])assert.throws(()=>ctx.validateGuidelineSignature_({...settings,signatureUrl:url},fields));
+ assert.throws(()=>ctx.validateGuidelineSignature_({...settings,signatureFieldId:'missing'},fields));
+ assert.throws(()=>ctx.validateGuidelineSignature_(settings,[{...fields[0],enabled:false}]));
+});
