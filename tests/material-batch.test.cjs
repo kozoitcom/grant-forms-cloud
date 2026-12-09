@@ -137,7 +137,7 @@ test('application and results tabs keep additions, reordering, deletion and prev
 
 test('delivery UI saves applicant email, destination and prior link without sending mail automatically',async()=>{
  const {nodes,calls,drop}=simpleGuidelinePage();nodes.get('guideline-title').value='助成金';nodes.get('guideline-year').value='令和8年度';nodes.get('guideline-text').value='';await drop([{name:'募集要項.pdf',size:100}]);await nodes.get('guideline-form').handlers.submit({preventDefault(){}});
- nodes.get('delivery-company').value='会社A';nodes.get('delivery-email').value='applicant@example.test';nodes.get('delivery-folder').value='https://drive.google.com/drive/folders/destination';nodes.get('delivery-existing').value='https://script.google.com/macros/s/test/exec?invite=fixed';
+ nodes.get('delivery-company').value='会社A';nodes.get('delivery-email').value='applicant@example.test';nodes.get('delivery-folder').value='https://drive.google.com/drive/folders/destination';nodes.get('delivery-url').value='https://script.google.com/macros/s/test/exec?invite=fixed';
  await nodes.get('guideline-delivery-form').handlers.submit({preventDefault(){}});const settings=calls.find(c=>c.name==='saveGuidelineDelivery').args[0];assert.equal(settings.email,'applicant@example.test');assert.equal(settings.stage,'application');assert.equal(settings.folderUrl,'https://drive.google.com/drive/folders/destination');assert(settings.existingUrl.includes('invite=fixed'));assert.equal(nodes.get('delivery-url').value,'https://script.google.com/macros/s/test/exec?invite=fixed');assert(!calls.some(c=>c.name==='sendGrantInvitation'));
  await nodes.get('guideline-delivery-form').handlers.input();assert.equal(nodes.get('delivery-send').disabled,true);
 });
@@ -176,4 +176,12 @@ test('input fields precede documents and can be reordered and deleted before for
  click(1,'削除');await nodes.get('guideline-create').onclick();
  const payload=calls.find(c=>c.name==='saveRequirementForm').args[0];assert.equal(payload.fields.length,2);assert.equal(payload.fields[0].id,'address');assert.equal(payload.fields[1].id,'doc');
  const preview=nodes.get('guideline-preview').children[1];assert.equal(preview.children[0].textContent,'記入項目');assert.equal(preview.children[2].textContent,'必要書類');
+});
+
+test('one resumable applicant link appears above the settings save button',()=>{
+ const {html}=simpleGuidelinePage();
+ assert.equal((html.match(/id="delivery-url"/g)||[]).length,1);
+ assert(!html.includes('delivery-existing'));
+ const form=html.slice(html.indexOf('<form id="guideline-delivery-form"'),html.indexOf('</form>',html.indexOf('<form id="guideline-delivery-form"')));
+ assert(form.includes('一時保存・再開できます'));assert(form.indexOf('id="delivery-url"')<form.indexOf('type="submit"'));
 });
