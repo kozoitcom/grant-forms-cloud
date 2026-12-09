@@ -185,3 +185,8 @@ test('one resumable applicant link appears above the settings save button',()=>{
  const form=html.slice(html.indexOf('<form id="guideline-delivery-form"'),html.indexOf('</form>',html.indexOf('<form id="guideline-delivery-form"')));
  assert(form.includes('一時保存・再開できます'));assert(form.indexOf('id="delivery-url"')<form.indexOf('type="submit"'));
 });
+test('saved definitions are at the top and answer spreadsheet URL is above settings save',()=>{
+ const {html}=simpleGuidelinePage();assert(html.startsWith('<details'));assert(html.indexOf('保存した項目を読み込む')<html.indexOf('<h2>募集要項'));
+ assert(html.indexOf('id="delivery-sheet-url"')<html.indexOf('設定を保存・会社別リンク'));
+ assert(html.includes('1行目に記入項目名、2行目'));
+});

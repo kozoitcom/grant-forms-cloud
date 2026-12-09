@@ -6,7 +6,7 @@ function harness(){
  let next=0,admin=true;const props={},files=new Map();
  const iter=items=>{let i=0;return {hasNext:()=>i<items.length,next:()=>items[i++]}};
  const root={getId:()=> 'root',createFile(name,text){const f={id:'file'+(++next),name,text,getId(){return this.id},getName(){return this.name},getBlob(){return {getDataAsString:()=>this.text}},setContent(text){this.text=text;}};files.set(f.id,f);return f;},getFiles:()=>iter([...files.values()]),getFilesByName:name=>iter([...files.values()].filter(f=>f.name===name))};
- const ctx={Date,JSON,console,accumulateSubmittedCompany_(invite,record){invite.companyId='ledger-test';},requireGrantAdmin_(){if(!admin)throw Error('admin');},PropertiesService:{getScriptProperties:()=>({getProperty:k=>props[k],setProperty:(k,v)=>props[k]=v,getProperties:()=>props})},DriveApp:{createFolder:()=>root,getFolderById:()=>root,getFileById:id=>files.get(id)},Utilities:{getUuid:()=>id},MimeType:{PLAIN_TEXT:'text/plain'},LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},materialBatch_:()=>({manifest:{state:'completed'}})};vm.createContext(ctx);vm.runInContext(source,ctx);return {ctx,props,files,setAdmin:x=>admin=x};
+ const ctx={Date,JSON,console,accumulateSubmittedCompany_(invite,record){invite.companyId='ledger-test';},requireGrantAdmin_(){if(!admin)throw Error('admin');},PropertiesService:{getScriptProperties:()=>({getProperty:k=>props[k],setProperty:(k,v)=>props[k]=v,getProperties:()=>props})},DriveApp:{createFolder:()=>root,getFolderById:()=>root,getFileById:id=>files.get(id)},Utilities:{getUuid:()=>id},MimeType:{PLAIN_TEXT:'text/plain'},LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},materialBatch_:()=>({manifest:{state:'completed'}})};vm.createContext(ctx);vm.runInContext(source,ctx);ctx.ensureRequirementSpreadsheet_=()=> 'https://docs.google.com/spreadsheets/d/test/edit';return {ctx,props,files,setAdmin:x=>admin=x};
 }
 test('schema fields reject duplicate IDs, bad options, circular or missing conditions',()=>{const {ctx}=harness();for(const fields of [[field(),field()],[field({type:'select'})],[field({condition:{field:'missing',equals:'x'}})],[field({id:'bad-id'})]])assert.throws(()=>ctx.requirementFields_(fields));assert.equal(ctx.requirementFields_([field(),field({id:'birth',label:'生年月日',type:'date'})]).length,2);});
 test('answer validation enforces conditional required fields, choices, dates and disabled retention',()=>{const {ctx}=harness();const fields=ctx.requirementFields_([field(),field({id:'branch',label:'支店',condition:{field:'company',equals:'yes'}}),field({id:'old',enabled:false}),field({id:'choice',type:'select',required:false,options:['a','b']}),field({id:'birth',type:'date',required:false})]);assert.throws(()=>ctx.requirementAnswers_(fields,{company:'yes'}));assert.throws(()=>ctx.requirementAnswers_(fields,{company:'no',choice:'z'}));assert.throws(()=>ctx.requirementAnswers_(fields,{company:'no',birth:'2025-02-30'}));const result=ctx.requirementAnswers_(fields,{company:'no',old:'past'});assert(!('old'in result));assert(!('branch'in result));});
@@ -194,4 +194,18 @@ test('Open XML reader extracts Word paragraphs and Excel shared and inline cells
  zip({'[Content_Types].xml':'','xl/sharedStrings.xml':'shared','xl/_rels/workbook.xml.rels':'rels','xl/workbook.xml':'book','xl/worksheets/sheet1.xml':'sheet'});
  const cells=ctx.templateOfficeSegments_(blob,'様式.xlsx');assert.equal(cells[0].location,'様式!B2');assert.equal(cells[1].text,'メールアドレス');
  assert.throws(()=>ctx.templateOfficeSegments_(blob,'old.xls'));
+});
+test('answer workbook uses two rows, preserves identity and updates raw values in the selected folder',()=>{
+ const {ctx}=harness();vm.runInContext(source,ctx);
+ let created=0,moved=0,rows=[],columns=1;
+ const sheet={getLastRow:()=>rows.length,getMaxColumns:()=>columns,insertColumnsAfter:(start,n)=>columns+=n,clearContents:()=>rows=[],getRange:()=>({setNumberFormat(){return this},setValues:data=>rows=data}),setFrozenRows:n=>assert.equal(n,1)};
+ const book={getId:()=> 'answers-book',getUrl:()=> 'https://docs.google.com/spreadsheets/d/answers-book/edit',getSheets:()=>[sheet]};
+ ctx.SpreadsheetApp={create:()=>{created++;return book},openById:id=>{assert.equal(id,'answers-book');return book}};
+ ctx.DriveApp.getFileById=id=>({isTrashed:()=>false,moveTo:parent=>{assert.equal(parent.id,'destination');moved++}});
+ const invite={company:'会社A'},snapshot={title:'申請',fields:[field(),field({id:'phone',label:'電話番号'}),field({id:'doc',type:'file'})]},parent={id:'destination'};
+ ctx.ensureRequirementSpreadsheet_(invite,snapshot,parent);assert.equal(created,1);assert.equal(invite.answerSpreadsheetId,'answers-book');assert.equal(rows[0].join(','),'会社名,電話番号');assert.equal(rows[1].join(','),',');
+ ctx.ensureRequirementSpreadsheet_(invite,snapshot,parent,{company:'=IMPORTXML("url")',phone:'09001234567'});
+ assert.equal(created,1);assert.equal(rows[1][0],"'=IMPORTXML(\"url\")");assert.equal(rows[1][1],'09001234567');
+ ctx.ensureRequirementSpreadsheet_(invite,snapshot,parent);assert.equal(rows[1][1],'09001234567');
+ ctx.ensureRequirementSpreadsheet_(invite,snapshot,parent,{company:'更新会社',phone:''});assert.equal(rows[1][0],'更新会社');assert.equal(rows[1][1],'');assert.equal(moved,4);
 });

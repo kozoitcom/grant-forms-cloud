@@ -138,6 +138,7 @@ function submitRequirementApplication(form){
   if(!folder)folder=(dest?DriveApp.getFolderById(dest):requirementStore_(true)).createFolder(company+' - '+snapshot.title+' - '+receipt);
   Object.assign(documents,replaceGrantSubmissionFiles_(folder,uploads));
   const record={historicalAnswers:old?.historicalAnswers||{},schemaVersion:2,receipt,grant:invite.grant,company,invitedCompany:invite.company,submittedAt:old?.submittedAt||now,updatedAt:now,submissionVersion:Number(old?.submissionVersion||0)+1,values:answers,entity:'',employees:[],genderCounts:null,definition:snapshot,folderId:folder.getId?.()||'',folderUrl:folder.getUrl(),documents};
+  const sheetParent=dest?DriveApp.getFolderById(dest):folder;ensureRequirementSpreadsheet_(latest,snapshot,sheetParent,answers);
   const id=p.getProperty('REQUIREMENT_RESPONSE_'+receipt);const file=id?DriveApp.getFileById(id):folder.createFile('入力内容.json',JSON.stringify(record),MimeType.PLAIN_TEXT);if(id)file.setContent(JSON.stringify(record));
   const draftFolderId=latest.answerDraftFolderId;delete latest.answerDraftFolderId;latest.receipt=receipt;latest.folderUrl=folder.getUrl();latest.lastSubmissionRequestId=String(form.submissionRequestId||'');writeGrantInvitation_(token,latest);p.setProperty('REQUIREMENT_RESPONSE_'+receipt,file.getId());if(draftFolderId)try{DriveApp.getFolderById(draftFolderId).setTrashed(true);}catch(_){}
   return {receipt,submissionVersion:record.submissionVersion,savedFiles:Object.keys(documents),savedDocuments:requirementPublicDocuments_(latest),updated:!!old};
@@ -360,7 +361,7 @@ function guidelineDeliveryKey_(id,stage,company){
  return 'GUIDELINE_DELIVERY_'+Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,JSON.stringify([id,stage,company.normalize('NFKC').toLowerCase()])));
 }
 function guidelineDeliveryResult_(token,invite){
- const message=grantInvitationMessage_(token,invite);return {token,url:message.url,company:invite.company,email:invite.email,folderUrl:invite.submissionFolderId?'https://drive.google.com/drive/folders/'+invite.submissionFolderId:'',stage:invite.deliveryStage||'application'};
+ const message=grantInvitationMessage_(token,invite);return {token,url:message.url,company:invite.company,email:invite.email,folderUrl:invite.submissionFolderId?'https://drive.google.com/drive/folders/'+invite.submissionFolderId:'',spreadsheetUrl:invite.answerSpreadsheetId?'https://docs.google.com/spreadsheets/d/'+invite.answerSpreadsheetId+'/edit':'',stage:invite.deliveryStage||'application'};
 }
 function getGuidelineDelivery(input){
  requireGrantAdmin_();requirementRead_(input?.id);if(!['application','results'].includes(input.stage))throw Error('区分を選択してください。');
@@ -384,7 +385,7 @@ function saveGuidelineDelivery(input){
  const now=Date.now();if(invite&&invite.email!==email){delete invite.sentAt;delete invite.sending;}
  invite={...(invite||{}),company,email,grant:'schema:'+id,createdAt:invite?.createdAt||now,expiresAt:now+30*86400000,requirementSnapshotId:file.getId(),requirementRevision:definition.revision,submissionFolderId:match[1],deliveryStage:stage};
  if(!invite.prefillFileId)invite.prefill={...(invite.prefill||{}),company,email};
- writeGrantInvitation_(token,invite);const config=JSON.stringify({token});p.setProperty(key,config);p.setProperty('GUIDELINE_DELIVERY_LAST_'+id+'_'+stage,config);return guidelineDeliveryResult_(token,invite);
+ ensureRequirementSpreadsheet_(invite,snapshot,folder);writeGrantInvitation_(token,invite);const config=JSON.stringify({token});p.setProperty(key,config);p.setProperty('GUIDELINE_DELIVERY_LAST_'+id+'_'+stage,config);return guidelineDeliveryResult_(token,invite);
  }finally{lock.releaseLock();}
 }
 
@@ -526,5 +527,20 @@ function mergeBlankTemplateCandidates(input){
  else{let id=f.id,index=2;while(fields.some(old=>old.id===id))id=(f.id.slice(0,55)+'_'+index++);fields.push({...f,id});}
  }
  return {fields:requirementFields_(fields)};
+}
+
+
+/** One answer workbook per applicant link. Raw text prevents formula interpretation. */
+function ensureRequirementSpreadsheet_(invite,snapshot,parent,answers){
+ let book;
+ if(invite.answerSpreadsheetId){const stored=DriveApp.getFileById(invite.answerSpreadsheetId);if(stored.isTrashed())throw Error('入力内容のスプレッドシートが削除されています。管理者にご連絡ください。');book=SpreadsheetApp.openById(invite.answerSpreadsheetId);stored.moveTo(parent);}
+ else{book=SpreadsheetApp.create(invite.company+' - '+snapshot.title+' - 入力内容');invite.answerSpreadsheetId=book.getId();DriveApp.getFileById(book.getId()).moveTo(parent);}
+ const sheet=book.getSheets()[0],fields=snapshot.fields.filter(f=>f.enabled!==false&&!f.removed&&!['file','file_word','file_excel'].includes(f.type));
+ if(answers===undefined&&sheet.getLastRow()>1)return book.getUrl();
+ const labels=fields.map(f=>String(f.label)),values=fields.map(f=>{const value=answers?.[f.id];return value===undefined||value===null?'':String(value);});
+ const literal=value=>/^[-=+@]/.test(value)?"'"+value:value;
+ const width=Math.max(1,fields.length);if(sheet.getMaxColumns()<width)sheet.insertColumnsAfter(sheet.getMaxColumns(),width-sheet.getMaxColumns());
+ sheet.clearContents();sheet.getRange(1,1,2,width).setNumberFormat('@').setValues(fields.length?[labels.map(literal),values.map(literal)]:[['記入項目なし'],['']]);sheet.setFrozenRows(1);
+ return book.getUrl();
 }
 
