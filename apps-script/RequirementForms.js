@@ -88,7 +88,7 @@ function requirementPage_(params){
   const p=HtmlService.createTemplateFromFile('RequirementApplicant');p.initial=JSON.stringify({snapshot:requirementDisplaySnapshot_(snapshot),values,token:invite?params.invite:'',preview:!invite,definitionId:invite?'':snapshot.id,submitted:!!invite?.receipt,submissionVersion:invite?(submittedRequirementRecord_(invite)?.submissionVersion||0):0,savedFiles:invite?requirementSavedFiles_(invite):[],savedDocuments:invite?requirementPublicDocuments_(invite):{}}).replace(/</g,'\\u003c');
   return p.evaluate().setTitle(snapshot.title+' | 申請フォーム').addMetaTag('viewport','width=device-width, initial-scale=1');
 }
-function requirementDisplaySnapshot_(snapshot){return {revision:snapshot.revision,title:snapshot.title,year:snapshot.year,fields:snapshot.fields.map(({source,target,...f})=>f)};}
+function requirementDisplaySnapshot_(snapshot){return {revision:snapshot.revision,title:snapshot.title,year:snapshot.year,fields:snapshot.fields.map(({source,target,...f})=>({...f,officeSection:source==='事業所一覧セット'||snapshot.fields.some(x=>x.source==='事業所一覧セット')&&/^登記上の本店(?:所在地|の労働者数)$/.test(f.label)}))};}
 function getRequirementApplicantState(token){
   const invite=readGrantInvitation_(String(token||''));if(!invite.grant.startsWith('schema:'))throw new Error('受付リンクが無効です。');
   const values=requirementApplicantValues_(invite);

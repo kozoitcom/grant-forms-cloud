@@ -50,3 +50,9 @@ test('office rows restore, add, total, remove and serialize into manual drafts',
  p.get('save-draft-top').onclick();assert.equal(JSON.parse(JSON.parse(p.get('answers').elements.answersJson.value).office).length,2);
  rows.children[0].children[4].onclick();assert.equal(total.textContent,'労働者数の合計：5人');
 });
+test('office section renders as a single frame while keeping saved values and field names',()=>{
+ const fields=[{id:'head',label:'登記上の本店所在地',type:'text',enabled:true,officeSection:true},{id:'same',label:'本店と同じ',type:'checkbox',enabled:true,officeSection:true,sameAsHeadOffice:true}];
+ const p=page(false,{fields},{values:{head:'東京都江東区',same:'true'}}),root=p.get('fields');assert.equal(root.children.length,1);
+ const group=root.children[0];assert.equal(group.children[0].textContent,'本店・事業所情報');assert.equal(group.children[1].children[1].value,'東京都江東区');assert.equal(group.children[2].children[1].checked,true);
+ p.get('save-draft-top').onclick();assert.equal(JSON.parse(p.get('answers').elements.answersJson.value).head,'東京都江東区');
+});
