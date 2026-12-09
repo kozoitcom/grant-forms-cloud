@@ -10,9 +10,7 @@ function doGet(event) {
   if (params.page === 'admin') {
     requireGrantAdmin_();
     const systems = [
-      {id:'setup', title:'① 助成金・様式設定', file:'GrantSetupView'},
-      {id:'applications', title:'② 申請データ・会社台帳', file:'ApplicantDataView'},
-      {id:'transfer', title:'③ AI転記・書類作成', file:'DocumentTransferView'}
+      {id:'setup', title:'助成金・様式設定', file:'GrantSetupView'}
     ];
     const selected = systems.find(item => item.id === params.system) || systems[0];
     const page = HtmlService.createTemplateFromFile('GrantAdmin');
@@ -200,4 +198,5 @@ function requireGrantAdmin_() {
   const owner = Session.getEffectiveUser().getEmail().toLowerCase();
   if (!active || active !== owner) throw new Error('管理者アカウントで開いてください。');
 }
+
 

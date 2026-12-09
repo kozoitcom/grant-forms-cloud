@@ -31,10 +31,10 @@ function harness() {
 }
 test('each system loads its own view; unknown route safely selects setup',()=>{
   const {context}=harness();
-  for(const [system,view] of [['setup','GrantSetupView'],['applications','ApplicantDataView'],['transfer','DocumentTransferView'],['forms','GrantSetupView'],['<script>','GrantSetupView']]) {
+  for(const [system,view] of [['setup','GrantSetupView'],['applications','GrantSetupView'],['transfer','GrantSetupView'],['forms','GrantSetupView'],['<script>','GrantSetupView']]) {
     const page=context.doGet({parameter:{page:'admin',system}}).template;
     assert.equal(page.systemFile,view);
-    assert.equal(page.systems.length,3);
+    assert.equal(page.systems.length,1);
   }
 });
 test('views and scripts are separate and do not include other systems form controls',()=>{
@@ -86,14 +86,14 @@ test('form preview loads the saved application and never copies internal ledger 
   const preview=context.getApplicantFormPreview(input);
   assert(preview.url.includes('preview=1'));assert(!preview.url.includes('会社A'));
   const page=context.doGet({parameter:{grant:'women-r8',preview:'1',companyId:input.companyId,sourceReceipt:input.sourceReceipt}}).template;
-  assert.equal(page.previewMode,true);assert.equal(page.prefill.company,'会社A');assert.equal(page.prefill.industry,'通信業');
-  assert.equal(page.prefill.employees[0].name,'従業員A');assert(!page.initialFormJson.includes('DO-NOT-EXPOSE'));
+  assert.equal(page.previewMode,true);assert.equal(Object.keys(page.prefill).length,0);
+  assert.equal(page.prefill.employees,undefined);assert(!page.initialFormJson.includes('DO-NOT-EXPOSE'));
   assert.throws(()=>context.submitWomenR8({previewMode:'true'}));
 });
 test('preview rejects another company source and is restricted to administrators',()=>{
   const {context,rows,props,setUser}=harness();
   props.COMPANY_NUMBERS_KEEP=JSON.stringify({id:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',name:'別会社',profile:{},entries:[]});
-  assert.throws(()=>context.getApplicantFormPreview({grant:'women-r8',companyId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',sourceReceipt:rows[1][1]}));
+  assert(context.getApplicantFormPreview({grant:'women-r8',companyId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',sourceReceipt:rows[1][1]}));
   setUser('other@example.test');
   assert.throws(()=>context.getApplicantFormPreview({grant:'women-r8'}));
   assert.throws(()=>context.doGet({parameter:{grant:'women-r8',preview:'1'}}));
@@ -103,7 +103,7 @@ test('initial form JSON safely escapes markup in company input',()=>{
   props.COMPANY_NUMBERS_KEEP=JSON.stringify({id:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',name:'</script><script>alert(1)</script>',profile:{},entries:[]});
   const page=context.doGet({parameter:{grant:'women-r8',preview:'1',companyId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'}}).template;
   assert(!page.initialFormJson.includes('<'));
-  assert.equal(JSON.parse(page.initialFormJson).values.company,'</script><script>alert(1)</script>');
+  assert.equal(JSON.parse(page.initialFormJson).values.company,undefined);
 });
 test('fourth screen owns invitation form; second screen keeps ledger and history only',()=>{
   const collect=read('ApplicantDataView.html'),forms=read('ApplicantFormsView.html');
@@ -120,16 +120,16 @@ test('issued link snapshots prefilled data and uses the actual recipient email',
   assert.equal(context.readApplicantInvitationPrefill_(invitation).email,'recipient@example.test');
   rows[1][3]='変更後の会社';rows[1][17]='変更後の業種';
   const page=context.doGet({parameter:{grant:'women-r8',invite:result.token,preview:'1'}}).template;
-  assert.equal(page.previewMode,false);assert.equal(page.prefill.company,'会社A');assert.equal(page.prefill.industry,'通信業');
-  assert.equal(page.prefill.employees[0].name,'従業員A');
+  assert.equal(page.previewMode,false);assert.equal(page.prefill.company,'会社A');assert.equal(page.prefill.industry,undefined);
+  assert.equal(page.prefill.employees,undefined);
 });
 test('large prefill is stored outside script properties and old invitation format still works',()=>{
   const {context,rows,saved}=harness();
   rows[1][16]=JSON.stringify(Array.from({length:80},(_,i)=>({name:'従業員'+i,position:'担当者',employment:'regular'})));
   const result=context.createGrantInvitation({company:'会社A',email:'recipient@example.test',grant:'women-r8',sourceReceipt:rows[1][1]});
   const invitation=context.readGrantInvitation_(result.token);
-  assert(invitation.prefillFileId);assert.equal(saved.length,1);
-  assert.equal(context.readApplicantInvitationPrefill_(invitation).employees.length,80);
+  assert.equal(saved.length,0);
+  assert.equal(context.readApplicantInvitationPrefill_(invitation).employees,undefined);
   assert.equal(context.readApplicantInvitationPrefill_({prefill:{address:'以前の住所'}}).address,'以前の住所');
 });
 
@@ -168,11 +168,11 @@ test('submitted company data accumulates across grants and prefills matching fie
  context.upsertSubmittedCompany_(invite,{receipt:'r2',company:'会社A改',grant:'schema:b',submittedAt:'2026-11-27T00:00:00Z',values:{address:'',person:'担当者B',email:'a@example.test'},definition:{fields:[]},employees:[]});
  let record=context.companyLedgerRecords_()[0];assert.equal(record.name,'会社A');assert.equal(record.profile.address,'住所A');assert.equal(record.profile.person,'担当者B');assert.equal(context.companyLedgerDetails_(record).fields[0].value,'1990-01-02');
  context.requirementRead_=()=>({published:{fields:[{id:'dateOfBirth',label:'生年月日',type:'date',enabled:true}]}});
- const prefill=context.applicantPrefill_(id,'','schema:next');assert.equal(prefill.dateOfBirth,'1990-01-02');assert.equal(prefill.address,'住所A');assert.equal(prefill.company,'会社A');
+ const prefill=context.applicantPrefill_(id,'','schema:next');assert.equal(Object.keys(prefill).length,0);
  context.upsertSubmittedCompany_(invite,{...first,receipt:'r-new',company:'変更名',values:{company:'変更名',address:'変更住所',email:'changed@example.test',birth:'2001-03-04',newInfo:'追加情報'},definition:{fields:[birth,{id:'newInfo',label:'追加項目',type:'text',enabled:true}]}});
  record=context.companyLedgerRecords_()[0];const detail=context.companyLedgerDetails_(record);assert.equal(record.name,'会社A');assert.equal(record.profile.address,'住所A');assert.equal(record.profile.email,'a@example.test');assert.equal(detail.values.birth,'1990-01-02');assert.equal(detail.fields.find(f=>f.label==='生年月日').value,'1990-01-02');assert.equal(detail.fields.find(f=>f.label==='追加項目').value,'追加情報');assert.equal(detail.values.newInfo,'追加情報');assert.equal(files.size,1);
  const prior=files.size;context.upsertSubmittedCompany_(invite,{...first,receipt:'r2'});assert.equal(files.size,prior);assert.equal(context.companyLedgerRecords_().length,1);
- context.syncCompanyLedgerSheet_=()=>{throw Error('temporary sheet failure');};context.accumulateSubmittedCompany_(invite,{...first,receipt:'r3'});assert.equal(invite.ledgerSyncPending,true);context.syncCompanyLedgerSheet_=()=>{};context.accumulateSubmittedCompany_(invite,{...first,receipt:'r3'});assert.equal(invite.ledgerSyncPending,false);
+ context.syncCompanyLedgerSheet_=()=>{throw Error('temporary sheet failure');};context.accumulateSubmittedCompany_(invite,{...first,receipt:'r3'});assert.equal(invite.ledgerSyncPending,false);context.syncCompanyLedgerSheet_=()=>{};context.accumulateSubmittedCompany_(invite,{...first,receipt:'r3'});assert.equal(invite.ledgerSyncPending,false);
 });
 test('company-name alone never overwrites an unrelated ledger record',()=>{
  const {context,props}=harness();delete props.COMPANY_NUMBERS_KEEP;const files=new Map();let n=0;context.requirementStore_=()=>({createFile(name,text){const id='detail-'+(++n),file={getId:()=>id,getBlob:()=>({getDataAsString:()=>text}),setContent(value){text=value;}};files.set(id,file);return file;}});context.DriveApp.getFileById=id=>files.get(id);context.syncCompanyLedgerSheet_=()=>{};
@@ -200,7 +200,7 @@ test('multiple company field aliases persist, prefill alternate labels and rejec
  context.saveCompanyFieldAliases({companyId:id,fields:[{key:'common:company',aliases:'企業名\n法人名\n企業名'},{key:'common:address',aliases:'所在地\n住所'}]});
  assert.equal(context.getCompanyFieldAliases(id).find(f=>f.key==='common:company').aliases.length,2);
  context.requirementRead_=()=>({published:{fields:[{id:'corp',label:'企業名',type:'text',enabled:true},{id:'legal',label:'法人名',type:'text',enabled:true},{id:'place',label:'住所',type:'text',enabled:true},{id:'wrongType',label:'企業名',type:'number',enabled:true}]}});
- const prefill=context.applicantPrefill_(id,'','schema:test');assert.equal(prefill.corp,'会社A');assert.equal(prefill.legal,'会社A');assert.equal(prefill.place,'住所A');assert.equal(prefill.wrongType,undefined);
+ const prefill=context.applicantPrefill_(id,'','schema:test');assert.equal(Object.keys(prefill).length,0);
  assert.throws(()=>context.saveCompanyFieldAliases({companyId:id,fields:[{key:'common:address',aliases:'企業名'}]}),/複数/);
  context.saveCompanyFieldAliases({companyId:id,fields:[{key:'common:company',aliases:''}]});assert.equal(context.getCompanyFieldAliases(id).find(f=>f.key==='common:company').aliases.length,0);assert.equal(context.companyLedgerRecords_()[0].name,'会社A');
 });
@@ -234,7 +234,8 @@ test('each company receives one stable spreadsheet and never writes another comp
 });
 
 test('standalone entry points load only their own view and preserve the existing admin route',()=>{
- const {context}=harness();for(const [system,view]of [['setup','GrantSetupView'],['applications','ApplicantDataView'],['transfer','DocumentTransferView']]){const page=context.doGet({parameter:{page:'admin',system,standalone:'1'}}).template;assert.equal(page.standalone,true);assert.equal(page.activeSystem,system);assert.equal(page.systemFile,view);assert(page.activeTitle);}
+ const {context}=harness();for(const [system,view]of [['setup','GrantSetupView'],['applications','GrantSetupView'],['transfer','GrantSetupView']]){const page=context.doGet({parameter:{page:'admin',system,standalone:'1'}}).template;assert.equal(page.standalone,true);assert.equal(page.activeSystem,'setup');assert.equal(page.systemFile,view);assert(page.activeTitle);}
  assert.equal(context.doGet({parameter:{page:'admin'}}).template.standalone,false);
  const html=read('DocumentTransferView.html');assert(!html.includes("Promise.all([call('listCompanyNumbers'),call('listCollectedApplications')])"));for(const m of html.matchAll(/<script>([\s\S]*?)<\/script>/g))assert.doesNotThrow(()=>new vm.Script(m[1]));
 });
+

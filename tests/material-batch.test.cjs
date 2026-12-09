@@ -89,7 +89,7 @@ test('simple guideline screen accepts only a single PDF and removes mixed-file a
  await drop([{name:'見本.docx',size:100}]);assert.match(nodes.get('guideline-status').textContent,/PDF/);
  await drop([{name:'a.pdf',size:1},{name:'b.pdf',size:1}]);assert.match(nodes.get('guideline-status').textContent,/1件/);
  await drop([{name:'large.pdf',size:16*1024*1024}]);assert.match(nodes.get('guideline-status').textContent,/15 MB/);
- assert(!html.includes('material-history'));assert(!html.includes('空欄様式'));assert(!html.includes('記入済み見本'));
+ assert(!html.includes('material-history'));assert(html.includes('空欄様式'));assert(!html.includes('記入済み見本'));
 });
 test('simple guideline screen uses free extraction without AI consent or paid requests and saves a draft without publication',async()=>{
  const {nodes,calls,drop}=simpleGuidelinePage();nodes.get('guideline-title').value='助成金';nodes.get('guideline-year').value='令和8年度';await drop([{name:'要項.pdf',size:100}]);
@@ -151,4 +151,16 @@ test('saved item delete button removes the chosen definition after confirmation 
 });
 test('cancelling saved item deletion does not mutate server data',async()=>{
  const {nodes,calls}=simpleGuidelinePage({listRequirementForms:[{id:'keep',revision:1,title:'残す項目',year:'R8'}]},false);await Promise.resolve();nodes.get('guideline-saved').value='keep';await nodes.get('guideline-delete').onclick();assert(!calls.some(c=>c.name==='deleteRequirementForm'));
+});
+test('mixed blank templates upload separately and merge into the same form',async()=>{
+ const doc={id:'document',label:'申請書',type:'file',enabled:true,stages:['application']};
+ const candidate={id:'company',label:'会社名',type:'text',enabled:true,stages:['application'],source:'様式.docx',target:'段落1'};
+ const {nodes,calls,drop}=simpleGuidelinePage({analyzeGuidelineWithoutPaidAi:{fields:[doc]},analyzeBlankTemplateMaterial:{fields:[candidate],warnings:[]},mergeBlankTemplateCandidates:data=>({fields:[...data.fields,candidate]})});
+ nodes.get('guideline-title').value='助成金';nodes.get('guideline-year').value='R8';await drop([{name:'要項.pdf',size:100}]);await nodes.get('guideline-form').handlers.submit({preventDefault(){}});
+ await nodes.get('template-files').handlers.change({target:{files:[{name:'空欄.docx',size:100},{name:'実績.xlsx',size:200}]}});
+ await nodes.get('template-analyze').onclick();assert.equal(calls.filter(c=>c.name==='analyzeBlankTemplateMaterial').length,2);
+ assert.equal(calls.filter(c=>c.name==='analyzeBlankTemplateMaterial')[1].args[0].stages[0],'results');
+ await nodes.get('template-apply').onclick();await nodes.get('guideline-save').onclick();
+ const payload=calls.filter(c=>c.name==='saveRequirementForm').at(-1).args[0];assert.equal(payload.fields[0].type,'file');assert.equal(payload.fields[1].id,'company');
+ assert(!calls.some(c=>/OpenAi|CompanyLedger/.test(c.name)));
 });

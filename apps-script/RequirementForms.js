@@ -139,7 +139,7 @@ function submitRequirementApplication(form){
   Object.assign(documents,replaceGrantSubmissionFiles_(folder,uploads));
   const record={historicalAnswers:old?.historicalAnswers||{},schemaVersion:2,receipt,grant:invite.grant,company,invitedCompany:invite.company,submittedAt:old?.submittedAt||now,updatedAt:now,submissionVersion:Number(old?.submissionVersion||0)+1,values:answers,entity:'',employees:[],genderCounts:null,definition:snapshot,folderId:folder.getId?.()||'',folderUrl:folder.getUrl(),documents};
   const id=p.getProperty('REQUIREMENT_RESPONSE_'+receipt);const file=id?DriveApp.getFileById(id):folder.createFile('入力内容.json',JSON.stringify(record),MimeType.PLAIN_TEXT);if(id)file.setContent(JSON.stringify(record));
-  const draftFolderId=latest.answerDraftFolderId;delete latest.answerDraftFolderId;latest.receipt=receipt;latest.folderUrl=folder.getUrl();latest.lastSubmissionRequestId=String(form.submissionRequestId||'');accumulateSubmittedCompany_(latest,{...record,receipt:receipt+':'+record.submissionVersion});writeGrantInvitation_(token,latest);p.setProperty('REQUIREMENT_RESPONSE_'+receipt,file.getId());if(draftFolderId)try{DriveApp.getFolderById(draftFolderId).setTrashed(true);}catch(_){}
+  const draftFolderId=latest.answerDraftFolderId;delete latest.answerDraftFolderId;latest.receipt=receipt;latest.folderUrl=folder.getUrl();latest.lastSubmissionRequestId=String(form.submissionRequestId||'');writeGrantInvitation_(token,latest);p.setProperty('REQUIREMENT_RESPONSE_'+receipt,file.getId());if(draftFolderId)try{DriveApp.getFolderById(draftFolderId).setTrashed(true);}catch(_){}
   return {receipt,submissionVersion:record.submissionVersion,savedFiles:Object.keys(documents),savedDocuments:requirementPublicDocuments_(latest),updated:!!old};
  }finally{lock.releaseLock();}
 }
@@ -442,5 +442,89 @@ function deleteRequirementForm(input){
  if(definition.revision!==Number(input.revision))throw Error('保存項目が更新されています。一覧を更新してから削除してください。');
  file.setContent(JSON.stringify({...definition,deletedAt:new Date().toISOString()}));return true;
  }finally{lock.releaseLock();}
+}
+
+
+/** Free Open XML label extraction from administrator-uploaded blank templates. No AI/network requests. */
+function templateNodeText_(node){
+ if(node.getName()==='rPh')return '';
+ if(node.getName()==='t')return node.getText();
+ if(node.getName()==='tab')return '\t';
+ if(node.getName()==='br')return '\n';
+ return node.getChildren().map(templateNodeText_).join('');
+}
+function templateOfficeSegments_(blob,name){
+ const ext=String(name).split('.').pop().toLowerCase();if(!['docx','xlsx'].includes(ext))throw Error('空欄様式はWord（docx）・Excel（xlsx）で登録してください。');
+ const entries=Utilities.unzip(blob.copyBlob().setContentType('application/zip'));if(entries.length>2000)throw Error('様式の構造が大きすぎます。分割してください。');
+ let size=0;const zip=new Map();for(const entry of entries){size+=entry.getBytes().length;if(size>40*1024*1024)throw Error('展開後の様式が大きすぎます。分割してください。');zip.set(entry.getName(),entry);}
+ const read=path=>{const file=zip.get(path);if(!file)throw Error('様式の内部ファイルを読み取れません：'+path);return XmlService.parse(file.getDataAsString('UTF-8')).getRootElement();};
+ if(!zip.has('[Content_Types].xml'))throw Error('Word・Excelの形式を確認してください。');const segments=[];
+ if(ext==='docx'){
+ const root=read('word/document.xml');let paragraph=0;function walk(node){if(node.getName()==='p'){const text=templateNodeText_(node).trim();paragraph++;if(text)segments.push({text,location:'段落'+paragraph});}else for(const child of node.getChildren())walk(child);}walk(root);
+ }else{
+ const shared=zip.has('xl/sharedStrings.xml')?read('xl/sharedStrings.xml').getChildren().map(templateNodeText_):[];
+ const rels=new Map();if(zip.has('xl/_rels/workbook.xml.rels'))for(const rel of read('xl/_rels/workbook.xml.rels').getChildren())rels.set(rel.getAttribute('Id')?.getValue(),rel.getAttribute('Target')?.getValue());
+ const workbook=read('xl/workbook.xml');let sheetCount=0;
+ function visit(node){if(node.getName()==='sheet'){
+ if(++sheetCount>100)throw Error('シートは100件以内にしてください。');const sheetName=node.getAttribute('name')?.getValue()||'シート',rid=node.getAttributes().find(a=>a.getName()==='id')?.getValue(),target=rels.get(rid);
+ if(!target)return;const path=target.startsWith('/')?target.slice(1):'xl/'+target.replace(/^\.\//,'');if(!/^xl\/worksheets\/[^/]+\.xml$/.test(path)||!zip.has(path))return;
+ function cells(cell){if(cell.getName()==='c'){const type=cell.getAttribute('t')?.getValue(),address=cell.getAttribute('r')?.getValue()||'',value=cell.getChildren().find(n=>n.getName()==='v')?.getText();let text='';if(type==='s')text=shared[Number(value)]||'';else if(type==='inlineStr')text=templateNodeText_(cell);else if(type==='str')text=value||'';if(text.trim())segments.push({text:text.trim(),location:sheetName+'!'+address});}else for(const child of cell.getChildren())cells(child);}cells(read(path));
+ }else for(const child of node.getChildren())visit(child);}visit(workbook);
+ }
+ if(segments.length>15000)throw Error('様式の記載量が多すぎます。分割してください。');return segments;
+}
+function templateCandidatesFromSegments_(segments,name,stages){
+ const definitions=[
+ ['companyKana','会社名のふりがな','text',/会社名.*(?:フリガナ|ふりがな)|(?:フリガナ|ふりがな).*会社|企業名.*(?:フリガナ|ふりがな)/],
+ ['company','会社名・屋号','text',/会社名|企業名|企業等の名称|法人名|法人の名称|事業者名|商号|屋号/],
+ ['postalCode','郵便番号','text',/郵便番号|〒/],
+ ['headOfficeAddress','登記上の本店所在地','text',/登記上の本店|本店所在地/],
+ ['address','事業所所在地','text',/企業等の所在地|事業所所在地|事業所の所在地|企業所在地|本社所在地|所在地/],
+ ['representativeRole','代表者の役職','text',/代表者.*(?:役職|職名)|役職.*代表者/],
+ ['representative','代表者氏名','text',/代表者.*氏名|代表者名|代表社員.*氏名|代表者の役職・氏名/],
+ ['representativeKana','代表者のふりがな','text',/代表者.*(?:ふりがな|フリガナ)/],
+ ['person','担当者名','text',/担当者.*氏名|担当者名|連絡担当者/],
+ ['department','担当部署','text',/担当部署|所属部署|部署名/],
+ ['phone','電話番号','text',/電話番号|連絡先電話|代表電話|TEL/i],
+ ['fax','FAX番号','text',/FAX|ファックス/i],
+ ['email','メールアドレス','email',/メールアドレス|電子メール|E-?mail/i],
+ ['industry','業種','text',/業種/],
+ ['corporateNumber','法人番号','text',/法人番号/],
+ ['capital','資本金','number',/資本金/],
+ ['employeeCount','従業員数','number',/従業員数|労働者数|常時雇用.*人数/],
+ ['officeName','事業所名','text',/事業所名|事業所の名称|本社名/],
+ ['entryDate','提出日・記入日','date',/提出日|記入日|申請年月日|申請日|報告日/],
+ ['implementationPeriod','実施期間','text',/実施期間|取組期間|事業期間/],
+ ['implementationDetails','取組の実施内容','textarea',/実施内容|取組内容|実施状況/],
+ ['bankName','金融機関名','text',/金融機関名|銀行名/],
+ ['branchName','支店名','text',/支店名|本支店/],
+ ['accountType','預金種別','text',/預金種別|口座種別/],
+ ['accountNumber','口座番号','text',/口座番号/],
+ ['accountHolder','口座名義','text',/口座名義/],
+ ['notes','備考','textarea',/備考/]
+ ];
+ const found=new Map();for(const segment of segments){const text=String(segment.text||'').normalize('NFKC').replace(/\s+/g,' ').trim();if(!text)continue;
+ for(const [id,label,type,re]of definitions){if(!re.test(text))continue;const source=name+' / '+segment.location,prior=found.get(id);if(prior){if(!prior.target.includes(source))prior.target=(prior.target+' ／ '+source).slice(0,1000);continue;}
+ found.set(id,{id,label,type,enabled:true,required:false,options:[],stages:[...stages],help:'空欄様式の見出しから抽出した候補です。項目名・入力形式・必須条件を確認してください。',source,target:source,condition:null});
+ }
+ }
+ return [...found.values()];
+}
+function analyzeBlankTemplateMaterial(input){
+ requireGrantAdmin_();const stages=input?.stages;if(!Array.isArray(stages)||!stages.length||stages.some(s=>!['application','results'].includes(s)))throw Error('申請項目・実績報告の区分を選択してください。');
+ const batch=materialBatch_(input.batchId).manifest,item=batch.files[input.index];if(batch.state!=='completed'||!item||item.deletedAt||item.role!=='blank'||!item.fileId)throw Error('保存済みの空欄様式を選択してください。');
+ const blob=DriveApp.getFileById(item.fileId).getBlob();if(blob.getBytes().length>15*1024*1024)throw Error('空欄様式は1ファイル15 MB以内にしてください。');
+ const segments=templateOfficeSegments_(blob,item.name),fields=templateCandidatesFromSegments_(segments,item.name,[...new Set(stages)]);
+ return {name:item.name,fields:requirementFields_(fields),paidAiUsed:false,warnings:['候補の位置は様式内の見出し位置です。実際の記入欄・必須条件は原本と照合してください。','画像・図形内の文字や特殊な入力欄は抽出できない場合があります。見つからない項目は手動で追加してください。',...(fields.length?[]:['項目名を認識できませんでした。文字を含むdocx・xlsxか確認してください。'])]};
+}
+function mergeBlankTemplateCandidates(input){
+ requireGrantAdmin_();const fields=requirementFields_(input.fields);if(!Array.isArray(input.candidates)||input.candidates.length>600)throw Error('候補は600件以内にしてください。');const candidates=input.candidates.map(f=>requirementFields_([f])[0]);
+ for(const f of candidates){
+ if(['file','file_word','file_excel'].includes(f.type))throw Error('様式から追加する項目は入力欄のみです。');
+ const found=fields.find(old=>!['file','file_word','file_excel'].includes(old.type)&&(old.id===f.id||(old.label.normalize('NFKC').replace(/\s/g,'')===f.label.normalize('NFKC').replace(/\s/g,'')&&old.type===f.type)));
+ if(found){found.stages=[...new Set([...(found.stages||[]),...f.stages])];found.source=[...new Set([found.source,f.source].filter(Boolean))].join(' ／ ').slice(0,1000);found.target=[...new Set([found.target,f.target].filter(Boolean))].join(' ／ ').slice(0,1000);}
+ else{let id=f.id,index=2;while(fields.some(old=>old.id===id))id=(f.id.slice(0,55)+'_'+index++);fields.push({...f,id});}
+ }
+ return {fields:requirementFields_(fields)};
 }
 

@@ -1,46 +1,8 @@
 /** System 4: real applicant form previews and immutable invitation prefills. */
 function applicantPrefill_(companyId, sourceReceipt, grant) {
   requireGrantAdmin_();
-  companyId = String(companyId || '');
-  sourceReceipt = String(sourceReceipt || '');
-  const record = companyId ? listCompanyNumbers().find(item => item.id === companyId) : null;
-  if (companyId && !record) throw new Error('会社台帳から会社を選び直してください。');
-  const prefill = {};
-  const limits = {company:120, industry:120, address:250, representative:120,
-    representativeKana:120, person:80, phone:40, email:180, note:1000};
-  const copyValues = values => {
-    for (const [key,max] of Object.entries(limits)) {
-      if (values[key] !== undefined) prefill[key] = String(values[key] || '').trim().slice(0,max);
-    }
-  };
-  if (record) {
- copyValues(record.profile||{});prefill.company=record.name;
- const details=companyLedgerDetails_(record);
- for(const key of ['entity','location','otherCity','workersMale','workersFemale','chiefsMale','chiefsFemale','managersMale','managersFemale','officersMale','officersFemale'])if(details.values?.[key]!==undefined)prefill[key]=details.values[key];
- if(details.employees?.length)prefill.employees=details.employees;
- if(String(grant||'').startsWith('schema:')){const definition=requirementRead_(grant.slice(7)),fields=definition.published?.fields||definition.fields||[];for(const f of fields){if(['file','file_word','file_excel'].includes(f.type)||!f.enabled)continue;const matches=(details.fields||[]).filter(old=>ledgerLabelKey_(old.label,old.type)===ledgerLabelKey_(f.label,f.type));if(matches.length===1)prefill[f.id]=matches[0].value;
- else if(prefill[f.id]===undefined){const sources=companyAliasSources_(record).filter(s=>s.value!==undefined&&[s.label,...(record.fieldAliases?.[s.key]||[])].some(label=>ledgerLabelKey_(label,s.type)===ledgerLabelKey_(f.label,f.type)));if(sources.length===1)prefill[f.id]=sources[0].value;}}}
- }
-  if (sourceReceipt) {
-    const application = collectionExport_(sourceReceipt);
-    if (record && record.name !== application.company) throw new Error('会社台帳と申請データの会社が一致しません。');
-    copyValues(application.values);
-    if(application.schemaVersion===2)for(const [key,value] of Object.entries(application.values)){if(/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(key))prefill[key]=String(value??'').slice(0,4000);}
-    prefill.company = application.company;
-    prefill.entity = application.entity;
-    if (['yes','no'].includes(application.values.location)) prefill.location = application.values.location;
-    if (['yes','no'].includes(application.values.otherCity)) prefill.otherCity = application.values.otherCity;
-    prefill.employees = validateWomenR8Employees_(JSON.stringify(application.employees));
-    for (const group of application.genderCounts?.groups || []) {
-      if (!['workers','chiefs','managers','officers'].includes(group.key)) continue;
-      for (const [suffix,value] of [['Male',group.male],['Female',group.female]]) {
-        if (Number.isInteger(value) && value >= 0 && value <= 100000) prefill[group.key + suffix] = value;
-      }
-    }
-  }
-  if (prefill.representativeKana) prefill.representativeKana = prefill.representativeKana.normalize('NFKC')
-    .replace(/[ァ-ヶヽヾ]/g, character => String.fromCharCode(character.charCodeAt(0) - 0x60));
-  return prefill;
+  // Manual entry only. Historical invitation snapshots/drafts are restored by their own readers.
+  return {};
 }
 
 function getApplicantFormPreview(input) {
@@ -105,3 +67,4 @@ function saveWomenR8AnswerDraft(input){
  const lock=LockService.getScriptLock();lock.waitLock(20000);
  try{const latest=readGrantInvitation_(token);const json=JSON.stringify({values,updatedAt:new Date().toISOString()});if(latest.legacyAnswerDraftId)DriveApp.getFileById(latest.legacyAnswerDraftId).setContent(json);else{latest.legacyAnswerDraftId=requirementStore_(true).createFile('legacy-answers-'+Utilities.getUuid()+'.json',json,MimeType.PLAIN_TEXT).getId();writeGrantInvitation_(token,latest);}return true;}finally{lock.releaseLock();}
 }
+

@@ -15,7 +15,8 @@
 
 </section>
 <details style="margin:16px 0"><summary>保存した項目を読み込む</summary><select id="guideline-saved"></select><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button id="guideline-load" type="button">読み込む</button><button id="guideline-delete" type="button" style="background:#a52b36" disabled>削除</button></div><p id="guideline-saved-status" role="status"></p></details>
-<section id="guideline-result" hidden><h2>必要項目の作成</h2><div role="tablist" aria-label="項目の区分" style="display:flex;gap:8px;margin:12px 0"><button id="guideline-tab-application" type="button" role="tab" aria-controls="guideline-items" aria-selected="true">申請項目</button><button id="guideline-tab-results" type="button" role="tab" aria-controls="guideline-items" aria-selected="false">実績報告</button></div><p id="guideline-stage-note"></p><p id="guideline-count"></p><div id="guideline-items" role="tabpanel"></div><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button id="guideline-add" type="button">項目を追加</button><button id="guideline-save" type="button">項目を保存</button></div>
+<section id="template-section"><h2>② 空欄のWord・Excel様式をまとめて登録</h2><p>先に募集要項から一覧を作成するか、保存した項目を読み込んでください。会社情報は申請者が毎回入力します。</p><div id="template-drop" style="padding:20px;border:2px dashed #136960"><label>空欄様式（.docx・.xlsx、各15 MB以内、合計50 MB以内）<input id="template-files" type="file" accept=".docx,.xlsx" multiple></label><p>ここへまとめてドロップできます。有料AI APIは使いません。</p></div><div id="template-queue"></div><button id="template-analyze" type="button">記入項目の候補を取得</button><p id="template-status" role="status" style="white-space:pre-wrap"></p><div id="template-candidates"></div><button id="template-apply" type="button" hidden>選択した記入項目をフォームへ追加</button><p>文字の項目名を照合します。画像・図形や未知の項目は抽出できない場合があります。候補を確認し、不足は手動で追加してください。</p></section>
+<section id="guideline-result" hidden><h2>③ 必要書類・記入項目を統合</h2><div role="tablist" aria-label="項目の区分" style="display:flex;gap:8px;margin:12px 0"><button id="guideline-tab-application" type="button" role="tab" aria-controls="guideline-items" aria-selected="true">申請項目</button><button id="guideline-tab-results" type="button" role="tab" aria-controls="guideline-items" aria-selected="false">実績報告</button></div><p id="guideline-stage-note"></p><p id="guideline-count"></p><div id="guideline-items" role="tabpanel"></div><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button id="guideline-add" type="button">項目を追加</button><button id="guideline-save" type="button">項目を保存</button></div>
 <p id="guideline-warnings" style="white-space:pre-wrap"></p>
 <p>募集要項に記載のない詳細は、別途確認が必要です。この一覧は申請者へ自動公開されません。</p>
 <button id="guideline-create" type="button">項目作成（申請フォームを作成）</button><section id="guideline-inline-preview" hidden><h3 id="guideline-created-title">作成した入力項目</h3><p>入力欄をこの画面内に表示しています。ここで試しに入力した内容や添付ファイルは保存・送信されません。</p><div id="guideline-preview" hidden></div></section><section id="guideline-delivery"><h3>申請者への案内・提出データの保存先</h3>
@@ -27,10 +28,10 @@
 <script>
 (()=>{
 const el=id=>document.getElementById(id),rpc=(name,...args)=>new Promise((ok,no)=>google.script.run.withSuccessHandler(ok).withFailureHandler(no)[name](...args));
-let selected=null,busy=false,pending=null,result=null,saved=null,activeStage='application',deliveryToken='',deliveryRequest=0,savedOptions=[];
+let selected=null,busy=false,pending=null,result=null,saved=null,activeStage='application',deliveryToken='',deliveryRequest=0,savedOptions=[],templateFiles=[],templatePending=null,templateCandidates=[],templateBatchIds=[];
 function hideInlinePreview(){el('guideline-preview').hidden=true;el('guideline-preview').replaceChildren();el('guideline-inline-preview').hidden=true;}
 function clearDelivery(){deliveryToken='';deliveryRequest++;for(const id of ['delivery-company','delivery-email','delivery-folder','delivery-existing','delivery-url'])el(id).value='';el('delivery-open').hidden=true;el('delivery-send').disabled=true;el('delivery-status').textContent='';}
-function reset(){clearDelivery();pending=null;result=null;saved=null;hideInlinePreview();el('guideline-result').hidden=true;el('guideline-save-status').textContent='';}
+function reset(){resetTemplates();clearDelivery();pending=null;result=null;saved=null;hideInlinePreview();el('guideline-result').hidden=true;el('guideline-save-status').textContent='';}
 function selectFile(files){if(busy)return;if(files.length!==1){el('guideline-status').textContent='募集要項のPDFを1件だけ選択してください。';return;}const file=files[0];if(!/\.pdf$/i.test(file.name)||file.size<=0||file.size>15*1024*1024){el('guideline-status').textContent='募集要項はPDF・15 MB以内で選択してください。';return;}selected=file;syncSelectedFile();reset();el('guideline-selected').textContent=file.name;el('guideline-status').textContent='';}
 function syncSelectedFile(){if(!selected||typeof DataTransfer==='undefined')return;try{const transfer=new DataTransfer();transfer.items.add(selected);el('guideline-file').files=transfer.files;}catch(_){}}
 el('guideline-file').addEventListener('change',e=>{if(e.target.files.length)selectFile([...e.target.files]);else syncSelectedFile();});
@@ -39,7 +40,7 @@ el('guideline-drop').addEventListener('drop',e=>selectFile([...e.dataTransfer.fi
 window.addEventListener('dragover',e=>e.preventDefault());window.addEventListener('drop',e=>e.preventDefault());
 for(const id of ['guideline-title','guideline-year'])el(id).addEventListener('input',()=>{pending=null;if(result)edited();});
 el('guideline-text').addEventListener('input',reset);
-function setBusy(value){busy=value;for(const input of document.querySelectorAll('#guideline-saved,#guideline-load,#guideline-delete,#guideline-form input,#guideline-form textarea,#guideline-form button,#guideline-result input,#guideline-result textarea,#guideline-result select,#guideline-result button'))input.disabled=value;el('delivery-send').disabled=value||!deliveryToken;el('guideline-delete').disabled=value||!el('guideline-saved').value;}
+function setBusy(value){busy=value;for(const input of document.querySelectorAll('#template-section input,#template-section select,#template-section button,#guideline-saved,#guideline-load,#guideline-delete,#guideline-form input,#guideline-form textarea,#guideline-form button,#guideline-result input,#guideline-result textarea,#guideline-result select,#guideline-result button'))input.disabled=value;el('delivery-send').disabled=value||!deliveryToken;el('guideline-delete').disabled=value||!el('guideline-saved').value;}
 const read=file=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=()=>no(Error('PDFを読み込めませんでした。'));r.readAsDataURL(file);});
 function edited(){hideInlinePreview();el('guideline-save-status').textContent='未保存の変更があります。';}
 function belongs(f){return !f.removed&&(f.stages||['application']).includes(activeStage);}
@@ -80,7 +81,7 @@ try{
  result=await rpc('analyzeGuidelineWithoutPaidAi',{batchId:pending?.batch?.id,index:0,text:el('guideline-text').value.trim()});show(result);el('guideline-status').textContent='必要項目の一覧を作成しました。';
 }catch(error){el('guideline-status').textContent=(error.message||'解析に失敗しました。')+'\n選択したPDFは残っています。確認後に再試行できます。';}finally{setBusy(false);}
 });
-async function saveFields(){if(!result.fields.some(f=>f.enabled!==false&&!f.removed))throw Error('使用する項目を1件以上登録してください。');saved=await rpc('saveRequirementForm',{id:saved?.id||'',revision:saved?.revision||0,title:el('guideline-title').value.trim(),year:el('guideline-year').value.trim(),fields:result.fields,batchIds:pending?.batch?.id?[pending.batch.id]:(saved?.batchIds||[])});refreshSaved();return saved;}
+async function saveFields(){if(!result.fields.some(f=>f.enabled!==false&&!f.removed))throw Error('使用する項目を1件以上登録してください。');saved=await rpc('saveRequirementForm',{id:saved?.id||'',revision:saved?.revision||0,title:el('guideline-title').value.trim(),year:el('guideline-year').value.trim(),fields:result.fields,batchIds:[...new Set([...(saved?.batchIds||[]),...(pending?.batch?.id?[pending.batch.id]:[]),...templateBatchIds])]});refreshSaved();return saved;}
 el('guideline-save').onclick=async()=>{if(busy||!result)return;setBusy(true);try{await saveFields();el('guideline-save-status').textContent='項目を保存しました。';loadDelivery();}catch(e){el('guideline-save-status').textContent=e.message;}finally{setBusy(false);}};
 function renderCreatedFields(definition){
  const root=el('guideline-preview');root.replaceChildren();
@@ -120,6 +121,34 @@ el('guideline-delivery-form').addEventListener('input',()=>{deliveryRequest++;de
 el('delivery-company').addEventListener('input',()=>{deliveryToken='';el('delivery-existing').value='';el('delivery-url').value='';el('delivery-open').hidden=true;el('delivery-send').disabled=true;});
 el('guideline-delivery-form').addEventListener('submit',async e=>{e.preventDefault();if(busy||!result)return;const data={company:el('delivery-company').value,email:el('delivery-email').value,folderUrl:el('delivery-folder').value,existingUrl:el('delivery-existing').value,stage:activeStage};setBusy(true);try{const d=await saveFields();const settings=await rpc('saveGuidelineDelivery',{...data,id:d.id,revision:d.revision});showDelivery(settings);el('delivery-status').textContent='設定を保存しました。同じ会社別リンクから一時保存・提出できます。';}catch(e){el('delivery-status').textContent=e.message;}finally{setBusy(false);el('delivery-send').disabled=!deliveryToken;}});
 el('delivery-send').onclick=async()=>{if(busy||!deliveryToken)return;setBusy(true);try{await rpc('sendGrantInvitation',deliveryToken);el('delivery-status').textContent='案内メールを送信しました。';}catch(e){el('delivery-status').textContent=e.message;}finally{setBusy(false);el('delivery-send').disabled=!deliveryToken;}};
+
+function resetTemplates(){templateFiles=[];templatePending=null;templateCandidates=[];templateBatchIds=[];el('template-files').value='';el('template-queue').replaceChildren();el('template-candidates').replaceChildren();el('template-apply').hidden=true;el('template-status').textContent='';}
+function chooseTemplates(files){
+ if(busy)return;
+ if(!files.length||files.length>20||files.some(f=>!/\.(docx|xlsx)$/i.test(f.name)||!f.size||f.size>15*1024*1024)||files.reduce((n,f)=>n+f.size,0)>50*1024*1024){el('template-status').textContent='Word（.docx）・Excel（.xlsx）を20件以内、各15 MB・合計50 MB以内で選択してください。';return;}
+ templateFiles=files.map(file=>({file,stage:/実績|報告|完了/.test(file.name)?'results':activeStage}));templatePending=null;templateCandidates=[];el('template-candidates').replaceChildren();el('template-apply').hidden=true;drawTemplateQueue();
+}
+function drawTemplateQueue(){const root=el('template-queue');root.replaceChildren();for(const [index,item]of templateFiles.entries()){const row=document.createElement('div'),name=document.createElement('p'),stage=document.createElement('select'),remove=document.createElement('button');name.textContent=item.file.name+'（'+Math.ceil(item.file.size/1024)+' KB）';for(const [v,t]of [['application','申請項目'],['results','実績報告'],['both','両方']])stage.add(new Option(t,v));stage.value=item.stage;stage.onchange=()=>{item.stage=stage.value;};remove.type='button';remove.textContent='選択を解除';remove.onclick=()=>{if(busy)return;templateFiles.splice(index,1);templatePending=null;drawTemplateQueue();};row.append(name,stage,remove);root.append(row);}}
+el('template-files').addEventListener('change',e=>chooseTemplates([...e.target.files]));
+for(const name of ['dragover','drop'])el('template-drop').addEventListener(name,e=>e.preventDefault());
+el('template-drop').addEventListener('drop',e=>chooseTemplates([...e.dataTransfer.files]));
+el('template-analyze').onclick=async()=>{
+ if(busy)return;if(!result){el('template-status').textContent='先に募集要項の一覧を作成するか、保存した項目を読み込んでください。';return;}if(!templateFiles.length){el('template-status').textContent='空欄のWord・Excel様式を選択してください。';return;}
+ setBusy(true);try{
+ if(!templatePending)templatePending={requestId:crypto.randomUUID(),batch:null,uploaded:[]};
+ const task=templatePending;
+ if(!task.batch)task.batch=await rpc('beginGrantMaterialBatch',{requestId:task.requestId,grant:'',title:el('guideline-title').value.trim(),year:el('guideline-year').value.trim(),files:templateFiles.map(x=>({name:x.file.name,size:x.file.size,role:'blank',documentKey:'',documentTitle:x.file.name.replace(/\.[^.]+$/,'')}))});
+ for(const [index,item]of templateFiles.entries()){el('template-status').textContent='様式を保存しています… '+(index+1)+' / '+templateFiles.length;if(!task.uploaded[index]){await rpc('uploadGrantMaterialFile',{id:task.batch.id,index,base64:await read(item.file)});task.uploaded[index]=true;}}
+ await rpc('completeGrantMaterialBatch',task.batch.id);
+ templateCandidates=[];const messages=[];
+ for(const [index,item]of templateFiles.entries()){el('template-status').textContent='記入項目を確認しています… '+(index+1)+' / '+templateFiles.length;try{const data=await rpc('analyzeBlankTemplateMaterial',{batchId:task.batch.id,index,stages:item.stage==='both'?['application','results']:[item.stage]});templateCandidates.push(...data.fields.map(field=>({field,checked:true})));messages.push(item.file.name+'：'+data.fields.length+'候補',...(data.warnings||[]));}catch(e){messages.push(item.file.name+'：'+e.message);}}
+ if(!templateBatchIds.includes(task.batch.id))templateBatchIds.push(task.batch.id);
+ const root=el('template-candidates');root.replaceChildren();for(const candidate of templateCandidates){const label=document.createElement('label'),box=document.createElement('input'),source=document.createElement('small');box.type='checkbox';box.style.width='auto';box.checked=true;box.onchange=()=>candidate.checked=box.checked;source.textContent=' '+candidate.field.source+' '+candidate.field.target;label.append(box,candidate.field.label,source);root.append(label);}
+ el('template-apply').hidden=!templateCandidates.length;el('template-status').textContent=messages.join('\n')+'\n必要な候補を選び、フォームへ追加してください。';
+ }catch(e){el('template-status').textContent=e.message+'\n選択したファイルは残っています。再試行できます。';}finally{setBusy(false);}
+};
+el('template-apply').onclick=async()=>{if(busy||!result)return;const candidates=templateCandidates.filter(c=>c.checked).map(c=>c.field);if(!candidates.length){el('template-status').textContent='追加する候補を選択してください。';return;}setBusy(true);try{const merged=await rpc('mergeBlankTemplateCandidates',{fields:result.fields,candidates});result.fields=merged.fields;edited();show(result);el('template-status').textContent='必要書類の添付欄と記入項目を統合しました。下で編集し「項目作成」を押してください。';}catch(e){el('template-status').textContent=e.message;}finally{setBusy(false);}};
+
 refreshSaved();
 })();
 </script>

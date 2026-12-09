@@ -86,8 +86,8 @@ test('resubmission updates one response and folder, retains attachments, rejects
  const blob=()=>({bytes:[37,80,68,70,45],name:'source.pdf',getName(){return this.name},getBytes(){return this.bytes},setName(v){this.name=v;return this},copyBlob(){return blob()}});
  const submit=(version,request,company,uploads={})=>ctx.submitRequirementApplication({inviteToken:'token',revision:1,submissionVersion:version,submissionRequestId:request,answersJson:JSON.stringify({company}),...uploads});
  const first=submit(0,'first','初回',{upload_doc:blob(),upload_keep:blob()});const jsonId=props['REQUIREMENT_RESPONSE_'+id],originalDoc=JSON.parse(files.get(jsonId).text).documents.doc.fileId;
- const second=submit(1,'second','更新',{upload_doc:blob()});assert.equal(first.receipt,second.receipt);assert.equal(folders,1);assert.equal(second.submissionVersion,2);assert.equal(props['REQUIREMENT_RESPONSE_'+id],jsonId);assert.equal(JSON.parse(files.get(jsonId).text).values.company,'更新');assert.equal(files.get(originalDoc).trashed,true);assert.equal([...files.values()].filter(f=>!f.trashed&&f.name==='書類.pdf').length,1);assert.equal([...files.values()].filter(f=>!f.trashed&&f.name==='別紙.pdf').length,1);assert.equal([...files.values()].filter(f=>!f.trashed&&f.name==='入力内容.json').length,1);assert.equal(ledger.length,2);assert.notEqual(ledger[0].receipt,ledger[1].receipt);
- assert.equal(submit(1,'second','重複').submissionVersion,2);assert.equal(ledger.length,2);assert.throws(()=>submit(1,'stale','古い画面'),/別の画面/);
+ const second=submit(1,'second','更新',{upload_doc:blob()});assert.equal(first.receipt,second.receipt);assert.equal(folders,1);assert.equal(second.submissionVersion,2);assert.equal(props['REQUIREMENT_RESPONSE_'+id],jsonId);assert.equal(JSON.parse(files.get(jsonId).text).values.company,'更新');assert.equal(files.get(originalDoc).trashed,true);assert.equal([...files.values()].filter(f=>!f.trashed&&f.name==='書類.pdf').length,1);assert.equal([...files.values()].filter(f=>!f.trashed&&f.name==='別紙.pdf').length,1);assert.equal([...files.values()].filter(f=>!f.trashed&&f.name==='入力内容.json').length,1);assert.equal(ledger.length,0);
+ assert.equal(submit(1,'second','重複').submissionVersion,2);assert.equal(ledger.length,0);assert.throws(()=>submit(1,'stale','古い画面'),/別の画面/);
  ctx.readApplicantInvitationPrefill_=()=>({company:'初期'});assert.equal(ctx.requirementApplicantValues_(invite).company,'更新');
  invite.answerDraftId='draft';files.set('draft',{getBlob:()=>({getDataAsString:()=>JSON.stringify({updatedAt:'2000-01-01',answers:{company:'古い下書き'}})})});assert.equal(ctx.requirementApplicantValues_(invite).company,'更新');
 });
@@ -158,7 +158,7 @@ test('draft file uploads survive reopening, replace safely, and submit without r
  assert.throws(()=>ctx.saveRequirementFormDraft({...form,upload_doc:blob('bad.pdf',[0,1,2])}));assert.equal(ctx.getRequirementApplicantState('valid').savedDocuments.doc.name,'uploaded.pdf');
  ctx.writeGrantInvitation_=()=>{throw Error('write failed')};assert.throws(()=>ctx.saveRequirementFormDraft({...form,upload_doc:blob('failed.pdf')}),/write failed/);ctx.writeGrantInvitation_=write;assert.equal(ctx.getRequirementApplicantState('valid').savedDocuments.doc.name,'uploaded.pdf');assert.equal(files.get(firstFile).isTrashed(),false);
  ctx.saveRequirementFormDraft({...form,upload_doc:blob('replacement.pdf')});assert.equal(files.get(firstFile).isTrashed(),true);assert.equal(invite.answerDraftId,firstDraftId);const draftFolder=invite.answerDraftFolderId;
- const submission=ctx.submitRequirementApplication({...form,submissionRequestId:'final',upload_doc:null});assert.equal(ledgerCalls,1);const record=JSON.parse(files.get(props['REQUIREMENT_RESPONSE_'+submission.receipt]).text);assert.equal(files.get(record.documents.doc.fileId).getName(),'提出書類.pdf');assert.notEqual(files.get(record.documents.doc.fileId).parent,draftFolder);assert.equal(folders.get(draftFolder).isTrashed(),true);assert.equal(ctx.getRequirementApplicantState('valid').savedDocuments.doc.draft,false);
+ const submission=ctx.submitRequirementApplication({...form,submissionRequestId:'final',upload_doc:null});assert.equal(ledgerCalls,0);const record=JSON.parse(files.get(props['REQUIREMENT_RESPONSE_'+submission.receipt]).text);assert.equal(files.get(record.documents.doc.fileId).getName(),'提出書類.pdf');assert.notEqual(files.get(record.documents.doc.fileId).parent,draftFolder);assert.equal(folders.get(draftFolder).isTrashed(),true);assert.equal(ctx.getRequirementApplicantState('valid').savedDocuments.doc.draft,false);
  assert.throws(()=>ctx.saveRequirementFormDraft({...form,inviteToken:'invalid'}),/invalid/);
 });
 
@@ -172,4 +172,26 @@ test('deleting a saved definition hides it without invalidating existing applica
  assert.equal(ctx.resolveRequirementSnapshot_(invite).title,'不要な項目');ctx.saveRequirementAnswerDraft({token:'valid',revision:1,answers:{company:'保存済みの会社'}});assert.equal(ctx.getRequirementApplicantState('valid').values.company,'保存済みの会社');
  assert.throws(()=>ctx.getRequirementForm(d.id),/削除/);assert.throws(()=>ctx.saveRequirementForm(d),/削除/);assert.throws(()=>ctx.publishRequirementForm({id:d.id,revision:d.revision,scope:'future'}),/削除/);assert.throws(()=>ctx.createRequirementInvitation_({grant:'schema:'+d.id}),/削除/);
  setAdmin(false);assert.throws(()=>ctx.deleteRequirementForm({id:d.id,revision:1}),/admin/);
+});
+test('blank template candidates merge repeated labels across files and preserve attachments and admin choices',()=>{
+ const {ctx,setAdmin}=harness();
+ const a=ctx.templateCandidatesFromSegments_([{text:'会社名：記入済みの名前',location:'段落1'},{text:'電話番号',location:'段落2'}],'申請.docx',['application']);
+ const b=ctx.templateCandidatesFromSegments_([{text:'企業名',location:'申請!B2'},{text:'メールアドレス',location:'申請!C3'}],'実績.xlsx',['results']);
+ assert.equal(a.length,2);assert(!JSON.stringify(a).includes('記入済みの名前'));
+ const merged=ctx.mergeBlankTemplateCandidates({fields:[field({required:false}),field({id:'doc',type:'file',label:'申請書'})],candidates:[...a,...b]}).fields;
+ assert.equal(merged.length,4);assert.equal(merged[0].required,false);assert.equal(merged[0].stages.length,2);assert.equal(merged[1].type,'file');
+ setAdmin(false);assert.throws(()=>ctx.analyzeBlankTemplateMaterial({}));assert.throws(()=>ctx.mergeBlankTemplateCandidates({fields:[],candidates:[]}));
+});
+test('Open XML reader extracts Word paragraphs and Excel shared and inline cells',()=>{
+ const {ctx}=harness();
+ const node=(name,text='',children=[],attrs={})=>({getName:()=>name,getText:()=>text,getChildren:()=>children,getAttribute:k=>k in attrs?{getValue:()=>attrs[k]}:null,getAttributes:()=>Object.entries(attrs).map(([k,v])=>({getName:()=>k,getValue:()=>v}))});
+ const trees={doc:node('document','',[node('p','',[node('r','',[node('t','会社名')])]),node('p','',[node('t','電話番号')])]),shared:node('sst','',[node('si','',[node('t','企業名')])]),rels:node('Relationships','',[node('Relationship','',[],{Id:'rId1',Target:'worksheets/sheet1.xml'})]),book:node('workbook','',[node('sheets','',[node('sheet','',[],{name:'様式',id:'rId1'})])]),sheet:node('worksheet','',[node('c','',[node('v','0')],{t:'s',r:'B2'}),node('c','',[node('is','',[node('t','メールアドレス')])],{t:'inlineStr',r:'D3'})])};
+ ctx.XmlService={parse:key=>({getRootElement:()=>trees[key]})};
+ const blob={copyBlob(){return this},setContentType(){return this}};
+ function zip(entries){ctx.Utilities.unzip=()=>Object.entries(entries).map(([name,key])=>({getName:()=>name,getBytes:()=>[1],getDataAsString:()=>key}));}
+ zip({'[Content_Types].xml':'','word/document.xml':'doc'});
+ assert.equal(ctx.templateOfficeSegments_(blob,'空欄.docx')[0].text,'会社名');
+ zip({'[Content_Types].xml':'','xl/sharedStrings.xml':'shared','xl/_rels/workbook.xml.rels':'rels','xl/workbook.xml':'book','xl/worksheets/sheet1.xml':'sheet'});
+ const cells=ctx.templateOfficeSegments_(blob,'様式.xlsx');assert.equal(cells[0].location,'様式!B2');assert.equal(cells[1].text,'メールアドレス');
+ assert.throws(()=>ctx.templateOfficeSegments_(blob,'old.xls'));
 });

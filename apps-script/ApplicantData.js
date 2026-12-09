@@ -78,7 +78,7 @@ function submitWomenR8(form) {
     if (invitation) {
       const ledgerRecord={receipt,company,grant:'women-r8',submittedAt:new Date().toISOString(),values:{...Object.fromEntries(fields.map(([key],index)=>[key,values[index]])),industry,entity,location:corporate?location:'',otherCity:corporate?'':otherCity,representativeKana:String(form.representativeKana||'').trim().slice(0,120)},employees,genderCounts};
       invitation.submissionVersion=Number(invitation.submissionVersion||(invitation.receipt?1:0))+1;
-      accumulateSubmittedCompany_(invitation,{...ledgerRecord,receipt:receipt+':'+invitation.submissionVersion});
+      
       invitation.folderId=folder.getId();invitation.savedFiles=uploads.map(([key])=>key);invitation.lastSubmissionRequestId=String(form.submissionRequestId||'');
       invitation.genderCounts = genderCounts;
       invitation.receipt = receipt;
@@ -447,7 +447,7 @@ function upsertSubmittedCompany_(invite,submission){
  const json=JSON.stringify(record);if(Utilities.newBlob(json).getBytes().length>8500)throw Error('会社台帳の基本情報が長すぎます。');
  PropertiesService.getScriptProperties().setProperty(COMPANY_NUMBER_PREFIX+id,json);invite.companyId=id;syncCompanyLedgerSheet_([record]);return id;
 }
-function accumulateSubmittedCompany_(invite,submission){try{upsertSubmittedCompany_(invite,submission);invite.ledgerSyncPending=false;delete invite.ledgerSyncError;}catch(_){invite.ledgerSyncPending=true;invite.ledgerSyncError='会社台帳への反映を再実行してください。';}}
+function accumulateSubmittedCompany_(invite,submission){invite.ledgerSyncPending=false;delete invite.ledgerSyncError;return false;}
 function retrySubmittedCompanyLedger(historyId){
  requireGrantAdmin_();if(!/^GRANT_INVITE_[A-Za-z0-9_-]{43}=?$/.test(String(historyId||'')))throw Error('申請履歴を選び直してください。');
  const lock=LockService.getScriptLock();lock.waitLock(20000);try{const props=PropertiesService.getScriptProperties(),raw=props.getProperty(historyId);if(!raw)throw Error('申請履歴が見つかりません。');const invite=JSON.parse(raw);if(!invite.receipt)throw Error('提出済みの申請を選択してください。');const submission=collectionExport_(invite.receipt);upsertSubmittedCompany_(invite,{...submission,receipt:submission.receipt+':'+(submission.submissionVersion||invite.submissionVersion||1)});invite.ledgerSyncPending=false;delete invite.ledgerSyncError;props.setProperty(historyId,JSON.stringify(invite));return true;}finally{lock.releaseLock();}
@@ -484,3 +484,4 @@ function saveCompanyFieldAliases(input){
  syncCompanyLedgerSheet_([updated]);PropertiesService.getScriptProperties().setProperty(COMPANY_NUMBER_PREFIX+record.id,json);return true;
  }finally{lock.releaseLock();}
 }
+
