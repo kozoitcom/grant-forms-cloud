@@ -146,7 +146,7 @@ function submitRequirementApplication(form){
   if(Number(form.submissionVersion||0)!==Number(old?.submissionVersion||0))throw new Error('別の画面で更新されています。入力内容を控えてから再読み込みしてください。');
   const p=PropertiesService.getScriptProperties(),dest=latest.submissionFolderId||p.getProperty('GRANT_SUBMISSION_FOLDER_ID'),receipt=latest.receipt||Utilities.getUuid(),now=new Date().toISOString();
   let folder=old?existingSubmissionFolder_(old.folderId,old.folderUrl):null;
-  const submitted=old?existingSubmissionDocuments_(folder,old.documents||{},old.definition?.fields||snapshot.fields):{},previous=requirementAvailableDocuments_(latest),uploads=[],documents={...submitted};let total=0;
+  const submitted=old?existingSubmissionDocuments_(folder,old.documents||{},old.definition?.fields||snapshot.fields):{},previous=requirementAvailableDocuments_(latest),uploads=[],documents={...submitted};let total=0;const removedDocumentIds=requirementDocumentRemovals_(form,snapshot,currentRequirementDraft_(latest)?.removedDocumentIds);for(const id of removedDocumentIds){delete previous[id];delete documents[id];}
   for(const f of snapshot.fields){if(!f.enabled||!['file','file_word','file_excel'].includes(f.type)||(f.condition&&String(raw[f.condition.field]??'')!==f.condition.equals))continue;const blob=form['upload_'+f.id],saved=previous[f.id];if(!blob||!blob.getName?.()){if(f.required&&!saved)throw new Error(f.label+'を添付してください。');if(saved){total+=Number(saved.size||0);if(saved.draft){const stored=DriveApp.getFileById(saved.fileId).getBlob(),ext=requirementUploadExtension_(f,stored,stored.getBytes());uploads.push({key:f.id,name:f.label.replace(/[\\/]/g,'_')+'.'+ext,blob:stored,size:Number(saved.size||0),previous:submitted[f.id]});}}continue;}const bytes=blob.getBytes(),ext=requirementUploadExtension_(f,blob,bytes);total+=bytes.length;if(total>20*1024*1024)throw new Error('添付は合計20 MB以内にしてください。');uploads.push({key:f.id,name:f.label.replace(/[\\/]/g,'_')+'.'+ext,blob,size:bytes.length,previous:submitted[f.id]});}
   if(total>20*1024*1024)throw new Error('添付は合計20 MB以内にしてください。');
   if(!folder)folder=(dest?DriveApp.getFolderById(dest):requirementStore_(true)).createFolder(company+' - '+snapshot.title+' - '+receipt);
@@ -155,6 +155,7 @@ function submitRequirementApplication(form){
   const sheetParent=dest?DriveApp.getFolderById(dest):folder;ensureRequirementSpreadsheet_(latest,snapshot,sheetParent,answers);
   const id=p.getProperty('REQUIREMENT_RESPONSE_'+receipt);const file=id?DriveApp.getFileById(id):folder.createFile('入力内容.json',JSON.stringify(record),MimeType.PLAIN_TEXT);if(id)file.setContent(JSON.stringify(record));
   const draftFolderId=latest.answerDraftFolderId;delete latest.answerDraftFolderId;latest.receipt=receipt;latest.folderUrl=folder.getUrl();latest.lastSubmissionRequestId=String(form.submissionRequestId||'');writeGrantInvitation_(token,latest);p.setProperty('REQUIREMENT_RESPONSE_'+receipt,file.getId());if(draftFolderId)try{DriveApp.getFolderById(draftFolderId).setTrashed(true);}catch(_){}
+  for(const id of removedDocumentIds){const previous=submitted[id];if(previous)try{DriveApp.getFileById(previous.fileId).setTrashed(true);}catch(_){}}
   return {receipt,submissionVersion:record.submissionVersion,savedFiles:Object.keys(documents),savedDocuments:requirementPublicDocuments_(latest),updated:!!old};
  }finally{lock.releaseLock();}
 }
@@ -407,14 +408,14 @@ function saveGuidelineDelivery(input){
 function currentRequirementDraft_(invite){
  if(!invite.answerDraftId)return null;
  const draft=JSON.parse(DriveApp.getFileById(invite.answerDraftId).getBlob().getDataAsString('UTF-8')),submitted=submittedRequirementRecord_(invite);
- if(submitted&&String(draft.updatedAt||'')<=String(submitted.updatedAt||submitted.submittedAt||''))return null;
+ if(submitted&&String(draft.updatedAt||'')<=String(submitted.updatedAt||submitted.submittedAt||'')&&!(draft.baseSubmissionVersion===submitted.submissionVersion&&draft.updatedAt===(submitted.updatedAt||submitted.submittedAt)))return null;
  return draft;
 }
 function requirementAvailableDocuments_(invite){
  const record=submittedRequirementRecord_(invite),out=record?existingSubmissionDocuments_(existingSubmissionFolder_(record.folderId,record.folderUrl),record.documents||{},record.definition?.fields||[]):{};
  const draft=currentRequirementDraft_(invite);for(const [id,metadata]of Object.entries(draft?.documents||{})){
  try{const file=DriveApp.getFileById(metadata.fileId);if(!file.isTrashed())out[id]={...metadata,size:file.getSize(),draft:true};}catch(_){}
- }return out;
+ }for(const id of draft?.removedDocumentIds||[])delete out[id];return out;
 }
 function requirementPublicDocuments_(invite){return Object.fromEntries(Object.entries(requirementAvailableDocuments_(invite)).map(([id,d])=>[id,{name:d.name,size:d.size,draft:!!d.draft}]));}
 function saveRequirementFormDraft(form){
@@ -427,7 +428,7 @@ function saveRequirementFormDraft(form){
  try{
  const latest=readGrantInvitation_(token);if(resolveRequirementSnapshot_(latest).revision!==snapshot.revision)throw Error('項目が更新されています。再読み込みしてください。');
  const submitted=submittedRequirementRecord_(latest);if(Number(form.submissionVersion||0)!==Number(submitted?.submissionVersion||0))throw Error('別の画面で送信済みです。再読み込みしてください。');
- const prior=currentRequirementDraft_(latest)||{},available=requirementAvailableDocuments_(latest),documents={...(prior.documents||{})},uploads=[];let total=0;
+ const prior=currentRequirementDraft_(latest)||{},removedDocumentIds=requirementDocumentRemovals_(form,snapshot,prior.removedDocumentIds),available=requirementAvailableDocuments_(latest),documents={...(prior.documents||{})},uploads=[];let total=0;for(const id of removedDocumentIds){delete available[id];delete documents[id];}
  for(const f of snapshot.fields){
  if(f.removed||!f.enabled||!['file','file_word','file_excel'].includes(f.type))continue;
  const blob=form['upload_'+f.id];if(!blob||!blob.getName?.()){if(available[f.id])total+=Number(available[f.id].size||0);continue;}
@@ -439,10 +440,11 @@ function saveRequirementFormDraft(form){
  if(!folder){const p=PropertiesService.getScriptProperties(),destination=latest.submissionFolderId||p.getProperty('GRANT_SUBMISSION_FOLDER_ID'),parent=destination?DriveApp.getFolderById(destination):requirementStore_(true);if(parent.isTrashed?.())throw Error('一時保存先フォルダが削除されています。担当者にご連絡ください。');folder=parent.createFolder('一時保存 - '+latest.company+' - '+Utilities.getUuid());latest.answerDraftFolderId=folder.getId();}
  for(const item of uploads){const file=folder.createFile(item.blob.copyBlob().setName(item.field.id+'-'+Utilities.getUuid()+'.'+item.ext));created.push(file);documents[item.field.id]={fileId:file.getId(),name:item.originalName,size:item.size,type:item.field.type};}
  }
- const now=new Date().toISOString(),payload=JSON.stringify({revision:snapshot.revision,answers:{...(prior.answers||{}),...answers},documents,baseSubmissionVersion:submitted?.submissionVersion||0,updatedAt:now});
+ const now=new Date().toISOString(),payload=JSON.stringify({revision:snapshot.revision,answers:{...(prior.answers||{}),...answers},documents,removedDocumentIds,baseSubmissionVersion:submitted?.submissionVersion||0,updatedAt:now});
  if(latest.answerDraftId){rollbackFile=DriveApp.getFileById(latest.answerDraftId);rollbackText=rollbackFile.getBlob().getDataAsString('UTF-8');rollbackFile.setContent(payload);}
  else latest.answerDraftId=requirementStore_(true).createFile('answers-'+Utilities.getUuid()+'.json',payload,MimeType.PLAIN_TEXT).getId();
  writeGrantInvitation_(token,latest);committed=true;
+ for(const id of removedDocumentIds){const previous=prior.documents?.[id];if(previous)try{DriveApp.getFileById(previous.fileId).setTrashed(true);}catch(_){}}
  // Retire replaced temporary copies only after the new draft and invitation are persisted.
  for(const item of uploads){const previous=prior.documents?.[item.field.id];if(previous&&previous.fileId!==documents[item.field.id].fileId)try{DriveApp.getFileById(previous.fileId).setTrashed(true);}catch(_){}}
  return {savedAt:now,savedFiles:requirementSavedFiles_(latest),savedDocuments:requirementPublicDocuments_(latest)};
@@ -619,5 +621,16 @@ function ensureHeadOfficeGender(fields){
  }
  }
  return fields;
+}
+
+
+/** Accept field IDs only, never client-provided Drive file IDs. Preserve draft tombstones. */
+function requirementDocumentRemovals_(form,snapshot,prior){
+ let requested;try{requested=form.removedDocumentsJson?JSON.parse(form.removedDocumentsJson):[];}catch(_){throw Error('添付の削除情報を確認してください。');}
+ if(!Array.isArray(requested)||requested.length>300)throw Error('添付の削除情報を確認してください。');
+ const fields=snapshot.fields.filter(f=>['file','file_word','file_excel'].includes(f.type)),valid=new Set(fields.map(f=>f.id)),out=new Set((prior||[]).filter(id=>valid.has(id)));
+ for(const id of requested){if(typeof id!=='string'||!valid.has(id))throw Error('削除する添付項目を確認してください。');out.add(id);}
+ for(const f of fields)if(form['upload_'+f.id]?.getName?.())out.delete(f.id);
+ return [...out];
 }
 

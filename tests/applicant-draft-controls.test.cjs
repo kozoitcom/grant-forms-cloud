@@ -3,11 +3,11 @@ function page(preview,snapshotExtra={},initialExtra={}){
  const nodes=new Map(),timers=new Map();let next=0,saveCalls=0,pending;
  const el=tag=>{let value='';const node={tagName:tag.toUpperCase(),style:{},children:[],replaceChildren(...x){this.children=x},append(...x){this.children.push(...x)},add(x){this.children.push(x)},events:{},addEventListener(name,fn){this.events[name]=fn;},setAttribute(){}};Object.defineProperty(node,'value',{get:()=>value,set(v){value=v;if(node.type==='file'&&v==='')node.files=[];}});return node;};
  const get=id=>{if(!nodes.has(id))nodes.set(id,el('div'));return nodes.get(id);};
- get('answers').elements={inviteToken:{},revision:{},answersJson:{}};
+ get('answers').elements={inviteToken:{},revision:{},answersJson:{},removedDocumentsJson:{}};
  const initial={preview,submitted:false,token:'test-token',values:{},...initialExtra,snapshot:{revision:1,title:'test',year:'R8',fields:[],...snapshotExtra}};
  const run=()=>{let ok,fail;return new Proxy({withSuccessHandler(fn){ok=fn;return this},withFailureHandler(fn){fail=fn;return this}},{get(target,name){if(name in target)return target[name];return input=>{if(name==='getRequirementApplicantState')ok(initial);else if(name==='saveRequirementFormDraft'){saveCalls++;pending={ok,fail,input};}};}});};
  const api={};Object.defineProperty(api,'run',{get:run});
- const history={};const ctx={localStorage:{getItem:k=>history[k]||null,setItem:(k,v)=>history[k]=v,removeItem:k=>delete history[k]},window:{addEventListener(){}},document:{getElementById:get,createElement:el},google:{script:api},Option:function(){},setTimeout(fn,ms){const id=++next;timers.set(id,{fn,ms});return id;},clearTimeout(id){timers.delete(id);}};
+ const history={};const ctx={confirm:()=>true,localStorage:{getItem:k=>history[k]||null,setItem:(k,v)=>history[k]=v,removeItem:k=>delete history[k]},window:{addEventListener(){}},document:{getElementById:get,createElement:el},google:{script:api},Option:function(){},setTimeout(fn,ms){const id=++next;timers.set(id,{fn,ms});return id;},clearTimeout(id){timers.delete(id);}};
  vm.createContext(ctx);const html=fs.readFileSync(path.join(__dirname,'../apps-script/RequirementApplicant.html'),'utf8');const script=html.match(/<script>([\s\S]*?)<\/script>/)[1].replace('<?!= initial ?>',JSON.stringify(initial));vm.runInContext(script,ctx);
  return {ctx,history,get,timers,calls:()=>saveCalls,pending:()=>pending};
 }
@@ -61,4 +61,12 @@ test('worker counts are three dropdowns in one row and preserve saved and large 
  const p=page(false,{fields},{values:{total:'3',male:'2',female:'1'}}),group=p.get('fields').children[0],line=group.children[1];assert.equal(line.children.length,3);assert(line.style.cssText.includes('repeat(3'));
  const male=line.children[1].children[3];assert.equal(male.tagName,'SELECT');assert.equal(male.value,'2');male.value='1';male.events.change();p.get('save-draft-top').onclick();assert.equal(JSON.parse(p.get('answers').elements.answersJson.value).male,'1');
  male.value='custom';male.events.change();const custom=line.children[1].children[4];custom.value='1200';custom.events.input();assert.equal(line.children[1].children[1].value,'1200');
+});
+
+test('replacement hides old filename and deletion can be undone before explicit save',()=>{
+ const fields=[{id:'doc',label:'提出書類',type:'file',enabled:true,required:true}],p=page(false,{fields},{savedFiles:['doc'],savedDocuments:{doc:{name:'old.pdf',draft:true,size:100}}}),row=p.get('fields').children[0],status=row.children[3];
+ row.children[4].onclick();assert(!status.textContent.includes('old.pdf'));row.children[5].onclick();assert(status.textContent.includes('old.pdf'));
+ row.children[6].onclick();assert(status.textContent.includes('削除予定'));assert.equal(row.children[1].required,true);row.children[7].onclick();assert(status.textContent.includes('old.pdf'));
+ row.children[6].onclick();p.get('save-draft-top').onclick();assert.equal(p.get('answers').elements.removedDocumentsJson.value,'["doc"]');
+ p.pending().ok({savedFiles:[],savedDocuments:{}});assert(!status.textContent.includes('old.pdf'));assert.equal(row.children[6].hidden,true);assert.equal(row.children[1].required,true);
 });

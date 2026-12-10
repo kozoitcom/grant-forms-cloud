@@ -158,7 +158,17 @@ test('draft file uploads survive reopening, replace safely, and submit without r
  assert.throws(()=>ctx.saveRequirementFormDraft({...form,upload_doc:blob('bad.pdf',[0,1,2])}));assert.equal(ctx.getRequirementApplicantState('valid').savedDocuments.doc.name,'uploaded.pdf');
  ctx.writeGrantInvitation_=()=>{throw Error('write failed')};assert.throws(()=>ctx.saveRequirementFormDraft({...form,upload_doc:blob('failed.pdf')}),/write failed/);ctx.writeGrantInvitation_=write;assert.equal(ctx.getRequirementApplicantState('valid').savedDocuments.doc.name,'uploaded.pdf');assert.equal(files.get(firstFile).isTrashed(),false);
  ctx.saveRequirementFormDraft({...form,upload_doc:blob('replacement.pdf')});assert.equal(files.get(firstFile).isTrashed(),true);assert.equal(invite.answerDraftId,firstDraftId);const draftFolder=invite.answerDraftFolderId;
+ const removed=ctx.saveRequirementFormDraft({...form,upload_doc:null,removedDocumentsJson:'["doc"]'});assert.equal(removed.savedFiles.length,0);assert.equal(ctx.getRequirementApplicantState('valid').savedDocuments.doc,undefined);
+ assert.throws(()=>ctx.submitRequirementApplication({...form,upload_doc:null,submissionRequestId:'missing-file'}),/添付/);
+ ctx.saveRequirementFormDraft({...form,upload_doc:blob('replacement.pdf')});
  const submission=ctx.submitRequirementApplication({...form,submissionRequestId:'final',upload_doc:null});assert.equal(ledgerCalls,0);const record=JSON.parse(files.get(props['REQUIREMENT_RESPONSE_'+submission.receipt]).text);assert.equal(files.get(record.documents.doc.fileId).getName(),'提出書類.pdf');assert.notEqual(files.get(record.documents.doc.fileId).parent,draftFolder);assert.equal(folders.get(draftFolder).isTrashed(),true);assert.equal(ctx.getRequirementApplicantState('valid').savedDocuments.doc.draft,false);
+ const submittedFile=record.documents.doc.fileId;
+ ctx.saveRequirementFormDraft({...form,submissionVersion:1,upload_doc:null,removedDocumentsJson:'["doc"]'});
+ assert.equal(files.get(submittedFile).isTrashed(),false);assert.equal(ctx.getRequirementApplicantState('valid').savedDocuments.doc,undefined);
+ ctx.resolveRequirementSnapshot_=()=>({revision:1,title:'助成金',fields:[field(),field({id:'doc',label:'提出書類',type:'file',required:false})]});
+ const deleted=ctx.submitRequirementApplication({...form,submissionVersion:1,submissionRequestId:'delete-final',upload_doc:null});
+ assert.equal(deleted.savedFiles.length,0);assert.equal(files.get(submittedFile).isTrashed(),true);
+ 
  assert.throws(()=>ctx.saveRequirementFormDraft({...form,inviteToken:'invalid'}),/invalid/);
 });
 
