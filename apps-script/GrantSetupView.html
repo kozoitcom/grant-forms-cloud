@@ -75,12 +75,17 @@ function migrateOldDocumentQuestions(fields){
 
 function officeSectionMembers(fields){
  const exists=fields.some(f=>!f.removed&&(f.source==='事業所一覧セット'||f.officeSection));
- return new Set(exists?fields.filter(f=>!f.removed&&(f.source==='事業所一覧セット'||f.officeSection||/^登記上の本店(?:所在地|の労働者数)$/.test(f.label))).map(f=>f.id):[]);
+ return new Set(exists?fields.filter(f=>!f.removed&&!f.genderRole&&(f.source==='事業所一覧セット'||f.officeSection||/^登記上の本店(?:所在地|の労働者数)$/.test(f.label))).map(f=>f.id):[]);
+}
+
+
+function employeeSectionMembers(fields){
+ return new Set(fields.filter(f=>!f.removed&&(f.genderRole||f.type==='employee_list')).map(f=>f.id));
 }
 
 function moveEditorItem(data,field,delta){
- const members=officeSectionMembers(data.fields.filter(belongs)),units=[],seen=new Set();
- for(const f of data.fields.filter(belongs)){if(seen.has(f.id))continue;const unit=members.has(f.id)?data.fields.filter(x=>belongs(x)&&members.has(x.id)):[f];unit.forEach(x=>seen.add(x.id));units.push(unit);}
+ const members=officeSectionMembers(data.fields.filter(belongs)),employees=employeeSectionMembers(data.fields.filter(belongs)),units=[],seen=new Set();
+ for(const f of data.fields.filter(belongs)){if(seen.has(f.id))continue;const group=employees.has(f.id)?employees:members;const unit=group.has(f.id)?data.fields.filter(x=>belongs(x)&&group.has(x.id)):[f];unit.forEach(x=>seen.add(x.id));units.push(unit);}
  const i=units.findIndex(u=>u.some(x=>x.id===field.id)),a=units[i],b=units[i+delta];if(!a||!b||isDocument(a[0])!==isDocument(b[0]))return;
  const ids=new Set([...a,...b].map(x=>x.id));data.fields=data.fields.flatMap(f=>f.id===a[0].id?b:f.id===b[0].id?a:ids.has(f.id)?[]:[f]);edited();show(data);
 }
@@ -102,9 +107,9 @@ function ensureHeadOfficeGender(fields){
 
 function show(data){
  data.fields=orderedFields(ensureHeadOfficeGender(migrateOldDocumentQuestions(data.fields)));const list=el('guideline-items'),inputActions=el('guideline-input-actions'),documentActions=el('guideline-document-actions');list.replaceChildren();let count=0,lastGroup='記入項目';const inputHeading=document.createElement('h3');inputHeading.textContent='記入項目';list.append(inputHeading);
- const officeMembers=officeSectionMembers(data.fields.filter(belongs));let officeRoot=null;const officeFields=data.fields.filter(f=>belongs(f)&&officeMembers.has(f.id));
+ const officeMembers=officeSectionMembers(data.fields.filter(belongs)),employeeMembers=employeeSectionMembers(data.fields.filter(belongs)),sectionRoots=new Map();
  const addControl=(parent,title,control)=>{const label=document.createElement('label');label.append(title,control);parent.append(label);};
- for(const [i,f] of data.fields.entries()){if(!belongs(f))continue;const group=isDocument(f)?'必要書類':'記入項目';if(group!==lastGroup){list.append(inputActions);const heading=document.createElement('h3');heading.textContent=group;list.append(heading);lastGroup=group;}const inOffice=officeMembers.has(f.id);if(!inOffice||!officeRoot)count++;
+ for(const [i,f] of data.fields.entries()){if(!belongs(f))continue;const group=isDocument(f)?'必要書類':'記入項目';if(group!==lastGroup){list.append(inputActions);const heading=document.createElement('h3');heading.textContent=group;list.append(heading);lastGroup=group;}const sectionKey=employeeMembers.has(f.id)?'employees':officeMembers.has(f.id)?'offices':'',inOffice=!!sectionKey;let officeRoot=sectionRoots.get(sectionKey);const sectionMembers=sectionKey==='employees'?employeeMembers:officeMembers,officeFields=data.fields.filter(x=>belongs(x)&&sectionMembers.has(x.id));if(!inOffice||!officeRoot)count++;
  const row=document.createElement('div');row.style.cssText='border:1px solid #ccdadd;border-radius:8px;padding:12px;margin:8px 0;display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap';
  const details=document.createElement('details'),summary=document.createElement('summary');details.style.cssText='flex:1;min-width:180px;order:-1';summary.style.cssText='cursor:pointer;font-size:1.25em;font-weight:700;line-height:1.5;padding:8px 0';summary.textContent=count+'. '+f.label;details.append(summary);
  const actions=document.createElement('div');actions.style.cssText='display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-left:auto';
@@ -122,13 +127,13 @@ function show(data){
  if(inOffice){
  if(!officeRoot){
  const groupRow=document.createElement('div'),groupDetails=document.createElement('details'),groupSummary=document.createElement('summary'),groupActions=document.createElement('div');
- groupRow.style.cssText=row.style.cssText;groupActions.style.cssText=actions.style.cssText;groupDetails.style.cssText=details.style.cssText;groupSummary.style.cssText=summary.style.cssText;groupSummary.textContent=count+'. 本店・事業所情報';groupDetails.append(groupSummary);
+ groupRow.style.cssText=row.style.cssText;groupActions.style.cssText=actions.style.cssText;groupDetails.style.cssText=details.style.cssText;groupSummary.style.cssText=summary.style.cssText;groupSummary.textContent=count+'. '+(sectionKey==='employees'?'従業員情報':'本店・事業所情報');groupDetails.append(groupSummary);
  const groupSettings=document.createElement('div');groupDetails.append(groupSettings);
  for(const [key,title]of [['enabled','使用する'],['required','必須']]){const check=document.createElement('input');check.type='checkbox';check.style.width='auto';check.checked=key==='enabled'?officeFields.some(x=>x.enabled!==false):officeFields.some(x=>x.required);check.onchange=()=>{for(const item of officeFields)if(key!=='required'||item.type!=='checkbox')item[key]=check.checked;edited();};addControl(groupSettings,title,check);}
  for(const [stage,title]of [['application','申請項目'],['results','実績報告']]){const check=document.createElement('input');check.type='checkbox';check.style.width='auto';check.checked=officeFields.every(x=>(x.stages||['application']).includes(stage));check.onchange=()=>{if(officeFields.some(x=>(x.stages||['application']).length===1&&(x.stages||['application']).includes(stage))&&!check.checked){check.checked=true;return;}for(const item of officeFields){const stages=new Set(item.stages||['application']);if(check.checked)stages.add(stage);else stages.delete(stage);item.stages=[...stages];}edited();show(data);};addControl(groupSettings,title,check);}
  for(const [text,delta]of [['↑',-1],['↓',1]]){const button=document.createElement('button');button.type='button';button.textContent=text;button.onclick=()=>{if(!busy)moveEditorItem(data,f,delta);};groupActions.append(button);}
  const removeGroup=document.createElement('button');removeGroup.type='button';removeGroup.textContent='削除';removeGroup.style.background='#a52b36';removeGroup.onclick=()=>{if(busy)return;for(const item of officeFields){item.stages=(item.stages||['application']).filter(x=>x!==activeStage);if(!item.stages.length){item.removed=true;item.enabled=false;}}edited();show(data);};groupActions.append(removeGroup);
- officeRoot=document.createElement('div');groupDetails.append(officeRoot);groupRow.append(groupActions,groupDetails);list.append(groupRow);
+ officeRoot=document.createElement('div');sectionRoots.set(sectionKey,officeRoot);groupDetails.append(officeRoot);groupRow.append(groupActions,groupDetails);list.append(groupRow);
  }
  actions.hidden=true;settings.hidden=true;summary.textContent=f.label;details.open=true;officeRoot.append(row);
  }else list.append(row);
@@ -232,16 +237,19 @@ function renderCreatedFields(definition){
  const heading=document.createElement('h4');heading.textContent=[definition.year,definition.title].filter(Boolean).join(' ');root.append(heading);
  const form=document.createElement('form');form.addEventListener('submit',e=>e.preventDefault());root.append(form);const controls=new Map();
  const fields=orderedFields(definition.fields||result.fields).filter(f=>!f.removed&&f.enabled!==false&&(f.stages||['application']).includes(activeStage));
- const officeMembers=officeSectionMembers(fields);let officeContainer=null,workerRow=null;let previousGroup=null;for(const f of fields){
+ const officeMembers=officeSectionMembers(fields),employeeMembers=employeeSectionMembers(fields);let officeContainer=null,employeeContainer=null,workerRow=null;let previousGroup=null;for(const f of fields){
  const group=isDocument(f)||f.documentChoiceFor?'必要書類':'記入項目';if(group!==previousGroup){const heading=document.createElement('h3');heading.textContent=group;form.append(heading);previousGroup=group;}
  const row=document.createElement('div');row.style.cssText='margin:18px 0;padding:16px;background:white;border:1px solid #d7e3e5;border-radius:8px';
  const label=document.createElement('label');label.textContent=f.label+(f.required?'（必須）':'');label.htmlFor='created-'+f.id;
  const input=document.createElement(f.type==='textarea'?'textarea':f.type==='select'?'select':'input');input.id='created-'+f.id;
  if(f.type==='select'){input.add(new Option('選択してください',''));for(const option of f.options||[])input.add(new Option(option,option));}
  else if(f.type!=='textarea'){input.type=['office_list','employee_list'].includes(f.type)?'hidden':['file','file_word','file_excel'].includes(f.type)?'file':f.type==='number'?'number':f.type==='date'?'date':f.type==='email'?'email':f.type==='checkbox'?'checkbox':'text';if(f.type==='checkbox')input.style.width='auto';if(input.type==='file')input.accept=f.type==='file_word'?'.docx,.doc':f.type==='file_excel'?'.xlsx,.xls':'.pdf';}
- if(f.wholeWorkers){input.min='0';input.max='999999';input.step='1';}if(f.type==='textarea')input.rows=4;input.required=!!f.required;row.append(label,input);if(f.help&&!f.genderRole){const help=document.createElement('p');help.textContent=f.help;help.style.cssText='white-space:pre-wrap;font-size:14px;margin-top:8px';row.append(help);}if(officeMembers.has(f.id)){if(!officeContainer){officeContainer=document.createElement('fieldset');const legend=document.createElement('legend');legend.textContent='本店・事業所情報';officeContainer.append(legend);form.append(officeContainer);}if(f.genderRole){if(!workerRow){workerRow=document.createElement('div');workerRow.style.cssText='display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px';officeContainer.append(workerRow);}label.textContent=({total:'労働者数',male:'男性',female:'女性'}[f.genderRole]||f.label)+'（人）'+(f.required?' *':'');row.style.cssText='margin:8px 0;min-width:0';workerRow.append(row);}else officeContainer.append(row);}else form.append(row);controls.set(f.id,{input,row,field:f});if(f.genderRole){controls.get(f.id).worker=createWorkerDropdown(row,input,f.required,visibility);label.htmlFor=input.id+'_count';}if(f.type==='employee_list')controls.get(f.id).office=createEmployeeList(row,input,visibility);if(f.type==='office_list')controls.get(f.id).office=createOfficeList(row,input,f.officeMaxRows||20,visibility);
+ if(f.wholeWorkers){input.min='0';input.max='999999';input.step='1';}if(f.type==='textarea')input.rows=4;input.required=!!f.required;row.append(label,input);if(f.help&&!f.genderRole){const help=document.createElement('p');help.textContent=f.help;help.style.cssText='white-space:pre-wrap;font-size:14px;margin-top:8px';row.append(help);}if(employeeMembers.has(f.id)){
+ if(!employeeContainer){employeeContainer=document.createElement('fieldset');const legend=document.createElement('legend');legend.textContent='従業員情報';employeeContainer.append(legend);form.append(employeeContainer);workerRow=document.createElement('div');workerRow.style.cssText='display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px';employeeContainer.append(workerRow);}
+ if(f.genderRole){if(!workerRow){workerRow=document.createElement('div');workerRow.style.cssText='display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px';employeeContainer.append(workerRow);}label.textContent=({total:'労働者数',male:'男性',female:'女性'}[f.genderRole]||f.label)+'（人）'+(f.required?' *':'');row.style.cssText='margin:8px 0;min-width:0';workerRow.append(row);}else employeeContainer.append(row);
+ }else if(officeMembers.has(f.id)){if(!officeContainer){officeContainer=document.createElement('fieldset');const legend=document.createElement('legend');legend.textContent='本店・事業所情報';officeContainer.append(legend);form.append(officeContainer);}officeContainer.append(row);}else form.append(row);controls.set(f.id,{input,row,field:f});if(f.genderRole){controls.get(f.id).worker=createWorkerDropdown(row,input,f.required,visibility);label.htmlFor=input.id+'_count';}if(f.type==='employee_list')controls.get(f.id).office=createEmployeeList(row,input,visibility);if(f.type==='office_list')controls.get(f.id).office=createOfficeList(row,input,f.officeMaxRows||20,visibility);
  }
- function visibility(){for(const {input,row,field,office,worker}of controls.values()){const source=field.condition&&controls.get(field.condition.field)?.input;const value=source?.type==='checkbox'?(source.checked?'true':''):source?.value;const visible=!field.condition||String(value??'')===field.condition.equals;row.hidden=!visible;if(office)office.setDisabled(!visible);if(worker)worker.setDisabled(!visible);input.disabled=!visible;input.required=visible&&!!field.required;}if(officeContainer)officeContainer.hidden=![...controls.values()].some(c=>officeMembers.has(c.field.id)&&!c.row.hidden);}
+ function visibility(){for(const {input,row,field,office,worker}of controls.values()){const source=field.condition&&controls.get(field.condition.field)?.input;const value=source?.type==='checkbox'?(source.checked?'true':''):source?.value;const visible=!field.condition||String(value??'')===field.condition.equals;row.hidden=!visible;if(office)office.setDisabled(!visible);if(worker)worker.setDisabled(!visible);input.disabled=!visible;input.required=visible&&!!field.required;}if(officeContainer)officeContainer.hidden=![...controls.values()].some(c=>officeMembers.has(c.field.id)&&!c.row.hidden);if(employeeContainer)employeeContainer.hidden=![...controls.values()].some(c=>employeeMembers.has(c.field.id)&&!c.row.hidden);}
  for(const {input}of controls.values()){input.addEventListener('change',visibility);input.addEventListener('input',visibility);}visibility();
  if(!fields.length){const p=document.createElement('p');p.textContent='この区分の項目がありません。「項目を追加」で登録してください。';root.append(p);}
  root.hidden=false;el('guideline-inline-preview').hidden=false;

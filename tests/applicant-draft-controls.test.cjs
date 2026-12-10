@@ -75,9 +75,15 @@ test('applicant email is editable and included in manual drafts',()=>{
  assert.notEqual(input.readOnly,true);input.value='changed@example.test';input.events.input();p.get('save-draft-top').onclick();assert.equal(JSON.parse(p.get('answers').elements.answersJson.value).email,'changed@example.test');
 });
 test('employee names and roles restore and support row addition deletion and manual saving',()=>{
- const fields=[{id:'staff',label:'従業員情報',type:'employee_list',enabled:true}],p=page(false,{fields},{values:{staff:JSON.stringify([{name:'山田 太郎',position:'部長'}])}}),wrap=p.get('fields').children[0],list=wrap.children[3],add=wrap.children[4];
+ const fields=[{id:'staff',label:'従業員情報',type:'employee_list',enabled:true}],p=page(false,{fields},{values:{staff:JSON.stringify([{name:'山田 太郎',position:'部長'}])}}),wrap=p.get('fields').children[0].children[2],list=wrap.children[3],add=wrap.children[4];
  assert.equal(list.children[0].children[1].children[1].value,'山田 太郎');assert.equal(list.children[0].children[2].children[1].value,'部長');
  add.onclick();const second=list.children[1];second.children[1].children[1].value='佐藤 花子';second.children[1].children[1].events.input();second.children[2].children[1].value='役職なし';second.children[2].children[1].events.input();
  p.get('save-draft-top').onclick();assert.equal(JSON.parse(JSON.parse(p.get('answers').elements.answersJson.value).staff).length,2);
  list.children[0].children[3].onclick();assert.equal(JSON.parse(wrap.children[1].value)[0].name,'佐藤 花子');
+});
+test('employee counts precede names and retain saved values after moving from office information',()=>{
+ const fields=[{id:'staff',label:'従業員名・役職',type:'employee_list',enabled:true},{id:'address',label:'登記上の本店所在地',type:'text',enabled:true,officeSection:true},{id:'total',label:'登記上の本店の労働者数',type:'number',enabled:true,officeSection:true,genderRole:'total'},{id:'male',label:'男性',type:'number',enabled:true,officeSection:true,genderRole:'male',genderTotalField:'total'},{id:'female',label:'女性',type:'number',enabled:true,officeSection:true,genderRole:'female',genderTotalField:'total'}];
+ const p=page(false,{fields},{values:{total:'3',male:'2',female:'1',address:'東京都',staff:'[{"name":"山田","position":"部長"}]'}}),groups=p.get('fields').children;
+ assert.equal(groups[0].children[0].textContent,'従業員情報');assert.equal(groups[1].children[0].textContent,'本店・事業所情報');assert.equal(groups[0].children[1].children.length,3);assert.equal(groups[1].children.length,2);
+ p.get('save-draft-top').onclick();const saved=JSON.parse(p.get('answers').elements.answersJson.value);assert.equal(saved.total,'3');assert.equal(saved.male,'2');assert.equal(saved.female,'1');assert.equal(JSON.parse(saved.staff)[0].name,'山田');
 });

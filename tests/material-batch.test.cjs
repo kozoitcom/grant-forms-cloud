@@ -218,14 +218,14 @@ test('office set is available for any grant and includes independent stage condi
  const fields=calls.filter(c=>c.name==='saveRequirementForm').at(-1).args[0].fields,lists=fields.filter(f=>f.type==='office_list');assert.equal(lists.length,3);assert(fields.some(f=>f.label==='登記上の本店所在地'));assert(fields.some(f=>f.label==='登記上の本店の労働者数'&&f.wholeWorkers));assert.equal(lists[0].officeMaxRows,1);assert.equal(lists[1].condition.equals,'ある');assert.equal(fields.find(f=>f.id===lists[0].condition.field).type,'checkbox');assert.equal(fields.find(f=>f.id===lists[0].condition.field).required,false);assert.equal(lists[0].condition.equals,'');
  nodes.get('guideline-office-add').onclick();assert(nodes.get('guideline-save-status').textContent.includes('追加されています'));
 });
-test('office set is one editor item and moves and deletes as one unit without changing field IDs',async()=>{
+test('office and employee counts form separate editor groups without changing field IDs',async()=>{
  const {nodes,calls,drop}=simpleGuidelinePage();nodes.get('guideline-title').value='助成金';nodes.get('guideline-year').value='R8';await drop([{name:'要項.pdf',size:100}]);await nodes.get('guideline-form').handlers.submit({preventDefault(){}});
- nodes.get('guideline-office-add').onclick();assert.equal(itemRows(nodes.get('guideline-items')).length,2);assert.equal(nodes.get('guideline-count').textContent,'2項目');
+ nodes.get('guideline-office-add').onclick();assert.equal(itemRows(nodes.get('guideline-items')).length,3);assert.equal(nodes.get('guideline-count').textContent,'3項目');
  let group=itemRows(nodes.get('guideline-items'))[1];assert(group.children[1].children[0].textContent.includes('本店・事業所情報'));
  group.children[0].children.find(b=>b.textContent==='↑').onclick();group=itemRows(nodes.get('guideline-items'))[0];assert(group.children[1].children[0].textContent.includes('本店・事業所情報'));
  await nodes.get('guideline-save').onclick();const before=calls.filter(c=>c.name==='saveRequirementForm').at(-1).args[0].fields.filter(f=>f.source==='事業所一覧セット').map(f=>f.id);assert.equal(before.length,10);
- itemRows(nodes.get('guideline-items'))[0].children[0].children.find(b=>b.textContent==='削除').onclick();assert.equal(nodes.get('guideline-count').textContent,'1項目');
- await nodes.get('guideline-save').onclick();const after=calls.filter(c=>c.name==='saveRequirementForm').at(-1).args[0].fields;assert(before.every(id=>after.some(f=>f.id===id&&f.removed)));
+ itemRows(nodes.get('guideline-items'))[0].children[0].children.find(b=>b.textContent==='削除').onclick();assert.equal(nodes.get('guideline-count').textContent,'2項目');
+ await nodes.get('guideline-save').onclick();const after=calls.filter(c=>c.name==='saveRequirementForm').at(-1).args[0].fields;assert.equal(after.filter(f=>before.includes(f.id)&&f.removed).length,7);assert.equal(after.filter(f=>before.includes(f.id)&&!f.removed&&f.genderRole).length,3);
 });
 
 test('three link copy buttons copy current values without saving or sending',async()=>{
