@@ -70,3 +70,7 @@ test('replacement hides old filename and deletion can be undone before explicit 
  row.children[6].onclick();p.get('save-draft-top').onclick();assert.equal(p.get('answers').elements.removedDocumentsJson.value,'["doc"]');
  p.pending().ok({savedFiles:[],savedDocuments:{}});assert(!status.textContent.includes('old.pdf'));assert.equal(row.children[6].hidden,true);assert.equal(row.children[1].required,true);
 });
+test('applicant email is editable and included in manual drafts',()=>{
+ const p=page(false,{fields:[{id:'email',label:'メールアドレス',type:'email',enabled:true}]},{values:{email:'original@example.test'}}),input=p.get('fields').children[0].children[1];
+ assert.notEqual(input.readOnly,true);input.value='changed@example.test';input.events.input();p.get('save-draft-top').onclick();assert.equal(JSON.parse(p.get('answers').elements.answersJson.value).email,'changed@example.test');
+});

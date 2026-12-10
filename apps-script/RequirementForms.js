@@ -130,13 +130,12 @@ function saveRequirementAnswerDraft(input){
   }finally{lock.releaseLock();}
 }
 function submittedRequirementRecord_(invite){if(!invite.receipt)return null;const id=PropertiesService.getScriptProperties().getProperty('REQUIREMENT_RESPONSE_'+invite.receipt);return id?JSON.parse(DriveApp.getFileById(id).getBlob().getDataAsString('UTF-8')):null;}
-function requirementApplicantValues_(invite){const values=readApplicantInvitationPrefill_(invite),submitted=submittedRequirementRecord_(invite);if(submitted)Object.assign(values,submitted.values);if(invite.answerDraftId){const draft=JSON.parse(DriveApp.getFileById(invite.answerDraftId).getBlob().getDataAsString('UTF-8'));if(!submitted||String(draft.updatedAt||'')>String(submitted.updatedAt||submitted.submittedAt||''))Object.assign(values,draft.answers);}if(invite.email)values.email=invite.email;return values;}
+function requirementApplicantValues_(invite){const values=readApplicantInvitationPrefill_(invite),submitted=submittedRequirementRecord_(invite);if(invite.email)values.email=invite.email;if(submitted)Object.assign(values,submitted.values);const draft=currentRequirementDraft_(invite);if(draft)Object.assign(values,draft.answers);return values;}
 function submitRequirementApplication(form){
  if(!form||form.website)throw new Error('送信できません。');const token=String(form.inviteToken||''),invite=readGrantInvitation_(token);if(!invite.grant.startsWith('schema:'))throw new Error('受付リンクが無効です。');
  const snapshot=resolveRequirementSnapshot_(invite);if(Number(form.revision)!==snapshot.revision)throw new Error('項目が更新されています。画面を再読み込みしてください。');
  let raw;try{raw=JSON.parse(form.answersJson);}catch(_){throw new Error('入力内容を確認してください。');}
  const answers=requirementAnswers_(snapshot.fields,raw);
- if(answers.email&&answers.email.toLowerCase()!==invite.email.toLowerCase())throw new Error('案内先のメールアドレスと一致しません。');
  const company=String(answers.company||invite.company).trim();if(!company||company.length>120||/[\r\n]/.test(company))throw new Error('会社名・屋号を120文字以内で入力してください。');
  const lock=LockService.getScriptLock();lock.waitLock(20000);
  try{
