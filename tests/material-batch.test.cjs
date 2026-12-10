@@ -239,3 +239,8 @@ test('copy uses selection fallback when clipboard permission is unavailable',asy
  const input=nodes.get('delivery-url');input.value='https://example.test/form';input.focus=()=>{};input.select=()=>{};await nodes.get('delivery-url-copy').onclick();assert(nodes.get('delivery-copy-status').textContent.includes('コピーしました'));
  context.document.execCommand=()=>false;await nodes.get('delivery-url-copy').onclick();assert(nodes.get('delivery-copy-status').textContent.includes('Ctrl+C'));
 });
+test('employee information is one independent item with a reusable add button',async()=>{
+ const {nodes,calls,drop}=simpleGuidelinePage();nodes.get('guideline-title').value='助成金';nodes.get('guideline-year').value='R8';await drop([{name:'要項.pdf',size:100}]);await nodes.get('guideline-form').handlers.submit({preventDefault(){}});
+ nodes.get('guideline-employee-add').onclick();assert.equal(nodes.get('guideline-count').textContent,'2項目');nodes.get('guideline-employee-add').onclick();assert(nodes.get('guideline-save-status').textContent.includes('追加されています'));
+ await nodes.get('guideline-save').onclick();const fields=calls.find(c=>c.name==='saveRequirementForm').args[0].fields;assert.equal(fields.filter(f=>f.type==='employee_list').length,1);assert.equal(fields[1].label,'従業員情報（氏名・役職）');
+});

@@ -74,3 +74,10 @@ test('applicant email is editable and included in manual drafts',()=>{
  const p=page(false,{fields:[{id:'email',label:'メールアドレス',type:'email',enabled:true}]},{values:{email:'original@example.test'}}),input=p.get('fields').children[0].children[1];
  assert.notEqual(input.readOnly,true);input.value='changed@example.test';input.events.input();p.get('save-draft-top').onclick();assert.equal(JSON.parse(p.get('answers').elements.answersJson.value).email,'changed@example.test');
 });
+test('employee names and roles restore and support row addition deletion and manual saving',()=>{
+ const fields=[{id:'staff',label:'従業員情報',type:'employee_list',enabled:true}],p=page(false,{fields},{values:{staff:JSON.stringify([{name:'山田 太郎',position:'部長'}])}}),wrap=p.get('fields').children[0],list=wrap.children[3],add=wrap.children[4];
+ assert.equal(list.children[0].children[1].children[1].value,'山田 太郎');assert.equal(list.children[0].children[2].children[1].value,'部長');
+ add.onclick();const second=list.children[1];second.children[1].children[1].value='佐藤 花子';second.children[1].children[1].events.input();second.children[2].children[1].value='役職なし';second.children[2].children[1].events.input();
+ p.get('save-draft-top').onclick();assert.equal(JSON.parse(JSON.parse(p.get('answers').elements.answersJson.value).staff).length,2);
+ list.children[0].children[3].onclick();assert.equal(JSON.parse(wrap.children[1].value)[0].name,'佐藤 花子');
+});

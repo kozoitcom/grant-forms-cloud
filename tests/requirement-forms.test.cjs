@@ -283,3 +283,10 @@ test('saving alternatives preserves manually selected document order across save
  definition=ctx.saveRequirementForm(definition);assert.equal(order(definition),'notice,notice2,contract');
  assert.equal(definition.fields.find(f=>f.id==='contract').alternativeTo,'notice');
 });
+test('employee lists validate names and positions while permitting empty optional lists',()=>{
+ const {ctx}=harness(),f=field({id:'employees',label:'従業員情報',type:'employee_list',required:false}),fields=ctx.requirementFields_([f]);
+ const rows=[{name:'山田 太郎',position:'部長'},{name:'佐藤 花子',position:'役職なし'}],value=ctx.requirementAnswers_(fields,{employees:JSON.stringify(rows)}).employees;assert.equal(JSON.parse(value)[1].position,'役職なし');
+ assert.equal(ctx.requirementAnswers_(fields,{}).employees,'[]');
+ assert.throws(()=>ctx.requirementAnswers_(ctx.requirementFields_([{...f,required:true}]),{}));
+ for(const v of ['{}','bad',JSON.stringify([{name:'',position:'部長'}]),JSON.stringify([{name:'従業員',position:'a'.repeat(101)}])])assert.throws(()=>ctx.requirementAnswers_(fields,{employees:v}));
+});

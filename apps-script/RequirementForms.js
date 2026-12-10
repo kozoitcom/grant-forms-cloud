@@ -17,7 +17,7 @@ function requirementFields_(fields) {
   const ids=new Set();
   const result=fields.map(f=>{
     const id=String(f.id||''),label=String(f.label||'').trim(),type=String(f.type||'text');
-    if(!/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(id)||ids.has(id)||!label||label.length>160||!['text','textarea','number','date','email','select','checkbox','office_list','file','file_word','file_excel'].includes(type))throw new Error('項目ID・項目名・入力形式を確認してください。');
+    if(!/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(id)||ids.has(id)||!label||label.length>160||!['text','textarea','number','date','email','select','checkbox','office_list','employee_list','file','file_word','file_excel'].includes(type))throw new Error('項目ID・項目名・入力形式を確認してください。');
     ids.add(id);
     const options=Array.isArray(f.options)?f.options.map(String):[];
     if(options.length>100||options.some(x=>!x||x.length>180)||new Set(options).size!==options.length||(type==='select'&&!options.length))throw new Error('選択肢を重複なく入力してください。');
@@ -96,7 +96,8 @@ function getRequirementApplicantState(token){
 }
 function requirementAnswers_(fields,raw){
   const out={},active=f=>f.enabled&&(!f.condition||String(raw[f.condition.field]??'')===f.condition.equals);
-  for(const f of fields){if(!active(f)||['file','file_word','file_excel'].includes(f.type))continue;const v=String(raw[f.id]??'').trim();if(v.length>(f.type==='office_list'?20000:4000))throw new Error(f.label+'が長すぎます。');
+  for(const f of fields){if(!active(f)||['file','file_word','file_excel'].includes(f.type))continue;const v=String(raw[f.id]??'').trim();if(v.length>(['office_list','employee_list'].includes(f.type)?20000:4000))throw new Error(f.label+'が長すぎます。');
+    if(f.type==='employee_list'){out[f.id]=validateEmployeeList_(v,f);continue;}
     if(f.type==='office_list'){out[f.id]=validateOfficeList_(v,f);continue;}
     if(f.required&&!v)throw new Error(f.label+'を入力してください。');
     if(v&&f.wholeWorkers&&(!/^\d+$/.test(v)||Number(v)>999999))throw Error(f.label+'を0以上の整数で入力してください。');
@@ -119,7 +120,7 @@ function saveRequirementAnswerDraft(input){
   if(!invite.grant.startsWith('schema:'))throw new Error('このリンクは編集できません。');
   const snapshot=resolveRequirementSnapshot_(invite);
   if(snapshot.revision!==Number(input.revision))throw new Error('項目が更新されました。画面を再読み込みしてください。入力済みの保存内容は引き継ぎます。');
-  const answers={};for(const f of snapshot.fields){if(['file','file_word','file_excel'].includes(f.type))continue;const v=String(input.answers?.[f.id]??'');if(v.length>(f.type==='office_list'?20000:4000))throw new Error('入力内容が長すぎます。');answers[f.id]=v;}
+  const answers={};for(const f of snapshot.fields){if(['file','file_word','file_excel'].includes(f.type))continue;const v=String(input.answers?.[f.id]??'');if(v.length>(['office_list','employee_list'].includes(f.type)?20000:4000))throw new Error('入力内容が長すぎます。');answers[f.id]=v;}
   const lock=LockService.getScriptLock();lock.waitLock(20000);
   try{const latest=readGrantInvitation_(token);if(resolveRequirementSnapshot_(latest).revision!==snapshot.revision)throw new Error('項目が更新されました。再読み込みしてください。');
     const file=latest.answerDraftId?DriveApp.getFileById(latest.answerDraftId):null;
@@ -422,7 +423,7 @@ function saveRequirementFormDraft(form){
  if(!invite.grant.startsWith('schema:'))throw Error('入力リンクを確認してください。');const snapshot=resolveRequirementSnapshot_(invite);
  if(snapshot.revision!==Number(form.revision))throw Error('項目が更新されています。入力内容を控えてから再読み込みしてください。');
  let raw;try{raw=JSON.parse(form.answersJson);}catch(_){throw Error('入力内容を確認してください。');}
- const answers={};for(const f of snapshot.fields){if(['file','file_word','file_excel'].includes(f.type))continue;const value=String(raw?.[f.id]??'');if(value.length>(f.type==='office_list'?20000:4000))throw Error(f.label+'が長すぎます。');answers[f.id]=value;}
+ const answers={};for(const f of snapshot.fields){if(['file','file_word','file_excel'].includes(f.type))continue;const value=String(raw?.[f.id]??'');if(value.length>(['office_list','employee_list'].includes(f.type)?20000:4000))throw Error(f.label+'が長すぎます。');answers[f.id]=value;}
  const lock=LockService.getScriptLock();lock.waitLock(20000);const created=[];let rollbackFile=null,rollbackText='',committed=false;
  try{
  const latest=readGrantInvitation_(token);if(resolveRequirementSnapshot_(latest).revision!==snapshot.revision)throw Error('項目が更新されています。再読み込みしてください。');
@@ -552,7 +553,7 @@ function ensureRequirementSpreadsheet_(invite,snapshot,parent,answers){
  else{book=SpreadsheetApp.create(invite.company+' - '+snapshot.title+' - 入力内容');invite.answerSpreadsheetId=book.getId();DriveApp.getFileById(book.getId()).moveTo(parent);}
  const sheet=book.getSheets()[0],fields=snapshot.fields.filter(f=>!f.documentChoiceFor&&f.enabled!==false&&!f.removed&&!['file','file_word','file_excel'].includes(f.type));
  if(answers===undefined&&sheet.getLastRow()>1)return book.getUrl();
- const labels=fields.map(f=>String(f.label)),values=fields.map(f=>{const value=answers?.[f.id];if(f.type==='office_list'&&value){try{return JSON.parse(value).map(r=>r.name+' ／ '+r.address+' ／ '+r.workers+'人').join('\n');}catch(_){return String(value);}}return value===undefined||value===null?'':String(value);});
+ const labels=fields.map(f=>String(f.label)),values=fields.map(f=>{const value=answers?.[f.id];if(f.type==='employee_list'&&value){try{return JSON.parse(value).map(r=>r.name+(r.position?' ／ '+r.position:'')).join('\n');}catch(_){return String(value);}}if(f.type==='office_list'&&value){try{return JSON.parse(value).map(r=>r.name+' ／ '+r.address+' ／ '+r.workers+'人').join('\n');}catch(_){return String(value);}}return value===undefined||value===null?'':String(value);});
  const literal=value=>/^[-=+@]/.test(value)?"'"+value:value;
  const width=Math.max(1,fields.length);if(sheet.getMaxColumns()<width)sheet.insertColumnsAfter(sheet.getMaxColumns(),width-sheet.getMaxColumns());
  sheet.clearContents();sheet.getRange(1,1,2,width).setNumberFormat('@').setValues(fields.length?[labels.map(literal),values.map(literal)]:[['記入項目なし'],['']]);sheet.setFrozenRows(1);
@@ -630,5 +631,12 @@ function requirementDocumentRemovals_(form,snapshot,prior){
  for(const id of requested){if(typeof id!=='string'||!valid.has(id))throw Error('削除する添付項目を確認してください。');out.add(id);}
  for(const f of fields)if(form['upload_'+f.id]?.getName?.())out.delete(f.id);
  return [...out];
+}
+
+
+function validateEmployeeList_(value,field){
+ let rows;try{rows=JSON.parse(value||'[]');}catch(_){throw Error(field.label+'の入力を確認してください。');}
+ if(!Array.isArray(rows)||rows.length>50||field.required&&!rows.length)throw Error(field.label+'は'+(field.required?'1〜':'')+'50人以内で入力してください。');
+ return JSON.stringify(rows.map(row=>{if(!row||typeof row!=='object')throw Error(field.label+'の入力を確認してください。');const name=String(row.name||'').trim(),position=String(row.position||'').trim();if(!name||name.length>100||position.length>100)throw Error('従業員名を100文字以内で入力してください。役職も100文字以内です。');return {name,position};}));
 }
 
