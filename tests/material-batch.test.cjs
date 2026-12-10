@@ -83,7 +83,7 @@ function simpleGuidelinePage(overrides={},confirmResult=true){
  class FileReader{readAsDataURL(){this.result='data:application/pdf;base64,JVBERi0=';this.onload();}}
  class DataTransfer{constructor(){this.files=[];this.items={add:file=>this.files.push(file)};}}
  const context={confirm:()=>confirmResult,document,DataTransfer,Option:function(text,value){this.text=text;this.value=value},window:{addEventListener(){}},google:{script:{run:rpc}},FileReader,crypto:{randomUUID:()=> '11111111-1111-1111-1111-111111111111'},console};vm.createContext(context);vm.runInContext(script,context);
- return {nodes,calls,html,drop:async files=>nodes.get('guideline-drop').handlers.drop({preventDefault(){},dataTransfer:{files}})};
+ return {context,nodes,calls,html,drop:async files=>nodes.get('guideline-drop').handlers.drop({preventDefault(){},dataTransfer:{files}})};
 }
 test('simple guideline screen accepts only a single PDF and removes mixed-file and history controls',async()=>{
  const {nodes,drop,html}=simpleGuidelinePage();await drop([{name:'募集要項.pdf',size:100}]);assert.equal(nodes.get('guideline-selected').textContent,'募集要項.pdf');
@@ -226,4 +226,16 @@ test('office set is one editor item and moves and deletes as one unit without ch
  await nodes.get('guideline-save').onclick();const before=calls.filter(c=>c.name==='saveRequirementForm').at(-1).args[0].fields.filter(f=>f.source==='事業所一覧セット').map(f=>f.id);assert.equal(before.length,10);
  itemRows(nodes.get('guideline-items'))[0].children[0].children.find(b=>b.textContent==='削除').onclick();assert.equal(nodes.get('guideline-count').textContent,'1項目');
  await nodes.get('guideline-save').onclick();const after=calls.filter(c=>c.name==='saveRequirementForm').at(-1).args[0].fields;assert(before.every(id=>after.some(f=>f.id===id&&f.removed)));
+});
+
+test('three link copy buttons copy current values without saving or sending',async()=>{
+ const {context,nodes,calls}=simpleGuidelinePage(),copied=[];context.navigator={clipboard:{writeText:async value=>copied.push(value)}};
+ for(const id of ['delivery-folder','delivery-url','delivery-sheet-url']){context.document.getElementById(id);nodes.get(id).value='https://example.test/'+id;await nodes.get(id+'-copy').onclick();assert.equal(copied.at(-1),nodes.get(id).value);assert(nodes.get('delivery-copy-status').textContent.includes('コピーしました'));}
+ nodes.get('delivery-url').value='';await nodes.get('delivery-url-copy').onclick();assert.equal(copied.length,3);assert(nodes.get('delivery-copy-status').textContent.includes('まだありません'));
+ assert(!calls.some(c=>c.name==='saveGuidelineDelivery'||c.name==='sendGrantInvitation'));
+});
+test('copy uses selection fallback when clipboard permission is unavailable',async()=>{
+ const {context,nodes}=simpleGuidelinePage();context.navigator={clipboard:{writeText:async()=>{throw Error('blocked')}}};context.document.execCommand=command=>command==='copy';
+ const input=nodes.get('delivery-url');input.value='https://example.test/form';input.focus=()=>{};input.select=()=>{};await nodes.get('delivery-url-copy').onclick();assert(nodes.get('delivery-copy-status').textContent.includes('コピーしました'));
+ context.document.execCommand=()=>false;await nodes.get('delivery-url-copy').onclick();assert(nodes.get('delivery-copy-status').textContent.includes('Ctrl+C'));
 });
