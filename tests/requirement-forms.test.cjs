@@ -275,3 +275,11 @@ test('saved applicant email overrides invitation defaults on reopen and keeps em
  ctx.currentRequirementDraft_=()=>({answers:{email:''}});assert.equal(ctx.requirementApplicantValues_({email:'invited@example.test'}).email,'');
  ctx.currentRequirementDraft_=()=>null;ctx.submittedRequirementRecord_=()=>null;assert.equal(ctx.requirementApplicantValues_({email:'invited@example.test'}).email,'invited@example.test');
 });
+test('saving alternatives preserves manually selected document order across saves',()=>{
+ const {ctx}=harness(),main=field({id:'notice',label:'確認通知書1人目',type:'file'}),second=field({id:'notice2',label:'確認通知書2人目',type:'file'}),alt=field({id:'contract',label:'労働契約書',type:'file',alternativeTo:'notice'});
+ let definition=ctx.saveRequirementForm({title:'助成金',year:'R8',fields:[main,second,alt],batchIds:[]});
+ const order=d=>d.fields.filter(f=>!f.documentChoiceFor).map(f=>f.id).join(',');
+ assert.equal(order(definition),'notice,notice2,contract');
+ definition=ctx.saveRequirementForm(definition);assert.equal(order(definition),'notice,notice2,contract');
+ assert.equal(definition.fields.find(f=>f.id==='contract').alternativeTo,'notice');
+});

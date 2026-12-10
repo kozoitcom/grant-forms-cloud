@@ -593,9 +593,8 @@ function prepareDocumentAlternatives_(input){
  choices.push({id:choiceId,label:'提出する書類を選択：'+root.label.slice(0,130),type:'select',options,enabled:true,required,stages:[...(root.stages||['application'])],condition:null,documentChoiceFor:id,help:'いずれか1つを選び、下に表示される書類を添付してください。',source:'書類の代替設定',target:''});
  for(const f of members){f.condition={field:choiceId,equals:f.label};f.required=required;}
  }
- // Keep each selector and its upload controls together in the documents area.
- const grouped=new Set([...groups.values()].flat().map(f=>f.id)),ordered=fields.filter(f=>!isDoc(f));
- for(const f of fields.filter(isDoc)){if(groups.has(f.id)){ordered.push(choices.find(c=>c.documentChoiceFor===f.id),...groups.get(f.id));}else if(!grouped.has(f.id))ordered.push(f);}
+ // Insert the internal selector without changing administrator-defined document order.
+ const ordered=fields.flatMap(f=>groups.has(f.id)?[choices.find(c=>c.documentChoiceFor===f.id),f]:[f]);
  return ordered;
 }
 
